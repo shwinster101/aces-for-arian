@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
+  CalendarDays,
   ClipboardList,
   UserCheck,
   CircleDollarSign,
@@ -20,6 +21,7 @@ import AuthGate from './AuthGate';
 import { isUnlocked, lock, role } from './auth';
 import { useOpsStore } from './store';
 import { BrandLogo } from './ui';
+import Season from './sections/Season';
 import CommandCenter from './sections/CommandCenter';
 import Registrations from './sections/Registrations';
 import CheckIns from './sections/CheckIns';
@@ -37,6 +39,7 @@ import Feedback from './sections/Feedback';
 // Logistics (pre-event prep) closes the row.
 const TABS = [
   { id: 'command', label: 'Command Center', icon: LayoutDashboard },
+  { id: 'season', label: '2027 Season', icon: CalendarDays },
   { id: 'registrations', label: 'Registrations', icon: ClipboardList },
   { id: 'checkins', label: 'Check-ins', icon: UserCheck },
   { id: 'payments', label: 'Payments', icon: CircleDollarSign },
@@ -59,6 +62,7 @@ const DESK_TAB_IDS = new Set(['checkins', 'payments', 'scores', 'feedback']);
 // "View live ↗" link (deep-links into the public app's hash router) so staff
 // can one-tap confirm "what I entered shows correctly."
 const PUBLIC_VIEW = {
+  season: { hash: 'home', label: 'season homepage' },
   command: { hash: 'home', label: 'public site' },
   logistics: { hash: 'home', label: 'public site' },
   registrations: { hash: 'home', label: 'public roster' },
@@ -134,7 +138,7 @@ function OpsConsole({ onLock }) {
                 Tournament Ops
                 {isDesk && <span className="text-[9px] font-black text-[#5c1313] bg-[#fbbf24] px-1.5 py-0.5 rounded">Volunteer</span>}
               </h1>
-              <p className="text-[10px] text-[#fefcbf]/70 truncate">Aces for Arian · July 11–12 · Dunlap HS</p>
+              <p className="text-[10px] text-[#fefcbf]/70 truncate">Aces for Arian · {tab === 'season' ? '2027' : '2026 desk'} · Dunlap HS</p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -146,11 +150,11 @@ function OpsConsole({ onLock }) {
                 <span className="hidden sm:inline">View live</span>
               </a>
             )}
-            <button onClick={sync} disabled={spinning}
+            {tab !== 'season' && <button onClick={sync} disabled={spinning}
               className="flex items-center justify-center gap-1.5 min-w-11 min-h-11 text-[10px] font-bold uppercase tracking-wider text-[#fbbf24] bg-[#fbbf24]/10 border border-[#fbbf24]/25 hover:bg-[#fbbf24]/20 rounded-lg px-3 py-2 transition-colors disabled:opacity-50">
               <RefreshCw className={`w-3.5 h-3.5 ${spinning ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Sync</span>
-            </button>
+            </button>}
             <button onClick={onLock}
               className="flex items-center justify-center gap-1.5 min-w-11 min-h-11 text-[10px] font-bold uppercase tracking-wider text-zinc-400 hover:text-white bg-black/20 hover:bg-black/40 border border-white/10 rounded-lg px-3 py-2 transition-colors">
               <LogOut className="w-3.5 h-3.5" />
@@ -158,8 +162,9 @@ function OpsConsole({ onLock }) {
             </button>
           </div>
         </div>
-        {/* Sync status strip */}
-        <div className="bg-[#3a0a0a] border-t border-[#fbbf24]/10">
+        {tab === 'season' ? (
+          <p className="bg-[#3a0a0a] text-center text-xs py-1.5 text-amber-100">Season changes go live only when published</p>
+        ) : <div className="bg-[#3a0a0a] border-t border-[#fbbf24]/10">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-1.5 flex items-center gap-2 flex-wrap text-[10px]">
             <span className={`w-1.5 h-1.5 rounded-full ${rosterLive ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'}`}></span>
             <span className="text-zinc-400">
@@ -191,7 +196,7 @@ function OpsConsole({ onLock }) {
               </>
             )}
           </div>
-        </div>
+        </div>}
       </header>
 
       {/* --- TAB NAV --- */}
@@ -218,6 +223,7 @@ function OpsConsole({ onLock }) {
       {/* --- MAIN --- */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-5 sm:px-6">
         {tab === 'command' && <CommandCenter {...sectionProps} onGoTab={setTab} rosterLive={rosterLive} syncedAt={syncedAt} />}
+        {!isDesk && tab === 'season' && <Season />}
         {tab === 'registrations' && <Registrations {...sectionProps} />}
         {tab === 'checkins' && <CheckIns {...sectionProps} />}
         {tab === 'payments' && <Payments {...sectionProps} />}

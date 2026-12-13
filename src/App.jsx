@@ -1,3 +1,4 @@
+import { peoriaDay, seasonView } from './lib/season';
 import archive from './2026.json';
 import { MERCH_PICKUP } from './lib/merch';
 import { useState, useEffect, useRef, useMemo } from 'react';
@@ -405,7 +406,6 @@ const ALBUMS = [
 ];
 
 // Arian Rahbar Memorial Tennis Scholarship.
-const SCHOLARSHIP_APPLY_URL = "https://docs.google.com/document/d/11MrcbAXJIgxAz7ZRyTaMK8aIvh2XrE9n_lUvyoQY9Pw/edit?usp=sharing"; // application doc — low-key bottom link for now; promote in spring
 // Add an optional `amount` (e.g. amount: 1000) per year to light up the
 // running dollar total in <ScholarsList>; without it, the stat shows scholar count.
 const SCHOLARSHIP_WINNERS = [
@@ -705,8 +705,9 @@ function MerchOrderModal({ item, onClose }) {
 // and the memorial-bench card. Rendered in BOTH the Scholarship tab (credibility
 // next to apply/donate) and the Legacy tab (tribute), so the two never drift.
 // Add a per-year `amount` to SCHOLARSHIP_WINNERS to light up the dollar total.
-function ScholarsList({ showDonate = false }) {
-  const scholarCount = SCHOLARSHIP_WINNERS.reduce((n, w) => n + w.names.length, 0);
+function ScholarsList({ showDonate = false, recipients }) {
+  const winners = recipients.length ? [{ year: '2027', names: recipients }, ...SCHOLARSHIP_WINNERS] : SCHOLARSHIP_WINNERS;
+  const scholarCount = winners.reduce((n, w) => n + w.names.length, 0);
   const totalAwarded = SCHOLARSHIP_WINNERS.reduce((s, w) => s + (w.amount || 0), 0);
   const years = SCHOLARSHIP_WINNERS.map(w => parseInt(w.year, 10)).filter(Boolean);
   const since = years.length ? Math.min(...years) : null;
@@ -719,15 +720,15 @@ function ScholarsList({ showDonate = false }) {
             {totalAwarded > 0 ? `$${totalAwarded.toLocaleString()}` : scholarCount}
             <span className="text-sm font-bold text-zinc-400"> {totalAwarded > 0 ? `· ${scholarCount} scholars` : 'scholars'}</span>
           </div>
-          <div className="text-[11px] text-zinc-500 mt-1">awarded {since ? `since ${since}` : 'to date'} through Aces for Arian</div>
+          <div className="text-[11px] text-zinc-500 mt-1">awarded {since ? `since ${since}` : 'to date'} through Aces for Arian{recipients.length > 0 && ' · dollar total through 2026'}</div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {SCHOLARSHIP_WINNERS.map(w => (
+        {winners.map(w => (
           <div key={w.year} className="bg-[#111] border border-zinc-800 rounded-xl p-4 flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-[#fbbf24]/10 text-[#fbbf24] flex items-center justify-center shrink-0"><GraduationCap className="w-5 h-5" /></div>
-            <div>
+            <div className="min-w-0 break-words">
               <div className="text-[10px] uppercase tracking-wider text-zinc-500">{w.year}</div>
               <div className="text-sm font-bold text-white">{w.names.join(' · ')}</div>
             </div>
@@ -736,7 +737,7 @@ function ScholarsList({ showDonate = false }) {
       </div>
 
       <p className="text-[11px] text-zinc-500 mt-3 leading-relaxed">
-        Scholars are selected each spring; the newest class's awards are funded by that summer's tournament — the 2026 tournament funded the 2026 scholars above.
+        Each summer’s tournament funds the scholarships awarded that spring.
       </p>
 
       <div className="mt-3 bg-[#111] border border-zinc-800 rounded-xl p-4 flex items-center gap-4">
@@ -1135,10 +1136,17 @@ function SeedSuggestionBox({ participants, seedsFinal }) {
   );
 }
 
-// Public "notify me about next year" capture — fire-and-forget POST to the Apps
-// Script (type 'subscribe'), which appends to a PRIVATE Subscribers tab (never in
-// the public read allowlist). no-cors means we can't read a response, so we
-// confirm optimistically. Mirrors IdeaBox. `source` tags where the signup came from.
+function SeasonLink({ action }) {
+  const external = action.href.startsWith('https:');
+  return (
+    <a href={action.href} target={external ? '_blank' : undefined} rel="noopener noreferrer"
+      className="inline-flex items-center justify-center gap-2 bg-[#fbbf24] hover:bg-amber-400 text-black font-black text-sm px-5 py-3 rounded-xl">
+      {action.label}{external && <ExternalLink aria-hidden="true" className="h-4 w-4" />}
+    </a>
+  );
+}
+
+// Capture a registration update request in the private Subscribers tab.
 function NotifyMeBox({ source = 'site' }) {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
@@ -1212,7 +1220,7 @@ export default function App() {
   const [rawRoster, setRawRoster] = useState(fallbackRoster);
   const [rosterLive, setRosterLive] = useState(false);
   const [opsStatus, setOpsStatus] = useState({}); // OpsStatus tab: name -> Verified/Pending overlay
-  const [fundLoaded, setFundLoaded] = useState(false);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [config, setConfig] = useState({});        // from the "Config" tab
   const [liveSeeds, setSeeds] = useState([]);
   const [gallery, setGallery] = useState(GALLERY);  // from the "Photos" tab
@@ -1241,9 +1249,11 @@ export default function App() {
     try { return new Map(JSON.parse(localStorage.getItem('a4a-live-since') || '[]')); } catch { return new Map(); }
   });
 
-  // A permanent deep link keeps the 2026 draw available after the live Sheet rolls over.
-  const seasonOver = config.wrap ?? (now >= dayStartMs('Singles') + 15 * 3600000);
-  const wrapMode = seasonOver || activeTab === '2026' || activeTab === '2026-rules';
+  // The built-in scoreboards still belong to 2026. Never let a legacy
+  // "phase" switch reopen that year's forms or relabel the old live feeds.
+  const wrapMode = true;
+  const season = seasonView(config.season ?? undefined, peoriaDay(now));
+  const weekend = configLoaded ? season.weekend : '2027 tournament';
   const drawsPublic = wrapMode ? ARCHIVE_DRAWS : DRAWS_PUBLIC;
   const anyDrawsPublic = drawsPublic.Doubles || drawsPublic.Singles;
   const seeds = wrapMode ? archive.seeds : liveSeeds;
@@ -1295,7 +1305,7 @@ export default function App() {
         if (!cancelled) setConfig(cfg);
       }).catch(() => {
         if (!cancelled) setConfig(prev => ({ ...prev, raised: undefined, goal: undefined }));
-      }).finally(() => { if (!cancelled) setFundLoaded(true); });
+      }).finally(() => { if (!cancelled) setConfigLoaded(true); });
 
       // Sanitized seed board ONLY — see SEED_BOARD_PUBLIC_CSV_URL in lib/sheet.js.
       // Never point this at committee-side seed data.
@@ -1509,7 +1519,7 @@ export default function App() {
   // add ace pledge dollars to Config "raised" when they should affect the meter.
   const { goal: scholarshipGoal, raised: calculatedFunding } = config;
   const fundReady = Number.isFinite(calculatedFunding) && Number.isFinite(scholarshipGoal) && scholarshipGoal > 0;
-  const fundStatus = fundLoaded ? 'Total unavailable' : 'Loading total…';
+  const fundStatus = configLoaded ? 'Total unavailable' : 'Loading total…';
   const percentageGoal = fundReady ? Math.min(Math.round((calculatedFunding / scholarshipGoal) * 100), 100) : 0;
   const showScholarshipBar = config.showBar ?? true;
   // Header declutter: the $ meter is page furniture on tabs that aren't about
@@ -1538,7 +1548,17 @@ export default function App() {
   const visibleTabs = TABS.filter(tab => !wrapMode || tab.id !== 'rules');
   const tabLabel = (tab) => (wrapMode && tab.id === 'draws' ? '2026 Results' : wrapMode && tab.id === 'home' ? 'Home' : tab.label);
   const tabBlurb = (tab) => (wrapMode && tab.id === 'draws' ? 'Final draws, results & champions'
-    : wrapMode && tab.id === 'home' ? 'July 10–11, 2027 & registration updates' : tab.blurb);
+    : wrapMode && tab.id === 'home' ? weekend : tab.blurb);
+
+  const scholarsList = (
+    <div className="bg-[#151515] border border-zinc-800 rounded-3xl p-6 md:p-8">
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+        <h3 className="text-sm font-black text-white uppercase tracking-wider">Scholarship Recipients</h3>
+        <button onClick={() => setActiveTab('legacy')} className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-[#fbbf24] transition-colors">Arian's story → Legacy</button>
+      </div>
+      <ScholarsList recipients={season.recipients} />
+    </div>
+  );
 
   const joinAcePledge = () => {
     if (!pledged) {
@@ -1870,20 +1890,29 @@ export default function App() {
         {activeTab === 'home' && (
           <div className="space-y-6 animate-fade-in">
 
-            {wrapMode && (
-              <section className="bg-gradient-to-br from-[#1c1408] to-[#151515] border border-[#fbbf24]/40 rounded-3xl p-4 sm:p-6 md:p-8 space-y-4">
-                <div>
-                  <p className="text-xs font-bold text-[#fbbf24] uppercase tracking-widest">Save the date · 6th annual</p>
-                  <h2 className="text-3xl md:text-4xl font-black text-white mt-1">July 10–11, 2027</h2>
-                  <p className="text-sm text-zinc-300 mt-1">Dunlap High School tennis courts · In memory of Arian Rahbar</p>
-                </div>
-                <NotifyMeBox source="wrap-hero" />
-                <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-[#fbbf24]">
-                  <a className="hover:underline" href="#brackets">2026 Results →</a>
-                  <a className="hover:underline" href="#scholarship">Scholarship →</a>
-                </div>
-              </section>
-            )}
+            <section className="bg-gradient-to-br from-[#1c1408] to-[#151515] border border-[#fbbf24]/40 rounded-3xl p-4 sm:p-6 md:p-8 space-y-4">
+              <div>
+                <p className="text-xs font-bold text-[#fbbf24] uppercase tracking-widest">
+                  {configLoaded && !season.highlightScholarship ? season.title : '6th annual tennis tournament'}
+                </p>
+                <h2 className="text-3xl md:text-4xl font-black text-white mt-1">{weekend}</h2>
+                <p className="text-sm text-zinc-300 mt-1">Dunlap High School tennis courts · In memory of Arian Rahbar</p>
+              </div>
+              {!configLoaded ? <p role="status" className="text-sm text-zinc-400">Loading season details…</p> : <>
+                {season.note && <div className="space-y-1">
+                  {season.highlightScholarship && <h3 className="text-lg font-bold text-white">{season.title}</h3>}
+                  <p className="text-sm text-zinc-200 leading-relaxed break-words">{season.note}</p>
+                </div>}
+                {season.action && <SeasonLink action={season.action} />}
+                {season.notify && !season.action && <NotifyMeBox source="wrap-hero" />}
+                {season.highlightScholarship && <p className="text-xs text-zinc-400">Tournament registration opens in late May.</p>}
+              </>}
+              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-[#fbbf24]">
+                {season.finished && <a className="hover:underline" href="#photos">Photo archive →</a>}
+                <a className="hover:underline" href="#brackets">2026 Results →</a>
+                {season.action?.href !== '#scholarship' && <a className="hover:underline" href="#scholarship">Scholarship →</a>}
+              </div>
+            </section>
 
             {wrapMode && (
               <div className="bg-gradient-to-br from-[#1c1408] to-[#151515] border border-[#fbbf24]/40 rounded-3xl p-6 md:p-8 shadow-2xl shadow-black">
@@ -1963,6 +1992,7 @@ export default function App() {
                 how they'll learn their court & time, how to pay if they haven't,
                 and the rain plan. `now` is the 30s heartbeat (ms). */}
             {(() => {
+              if (wrapMode) return null;
               const preMs = new Date('2026-07-10T00:00:00').getTime();
               const endMs = new Date('2026-07-13T00:00:00').getTime();
               if (!(now >= preMs && now < endMs)) return null;
@@ -2707,7 +2737,7 @@ export default function App() {
               <div>
                 <a href="#2026" className="text-sm text-[#fbbf24] hover:underline">← 2026 Results</a>
                 <h2 className="text-xl font-black text-white mt-2">2026 Archive · Rules &amp; schedule</h2>
-                <p className="text-sm text-zinc-400">These rules applied July 11–12, 2026. The 2027 format and schedule have yet to be announced.</p>
+                <p className="text-sm text-zinc-400">These rules applied July 11–12, 2026. For the 2027 tournament, see <a className="text-[#fbbf24]" href="#home">Home →</a></p>
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -2782,7 +2812,7 @@ export default function App() {
                 Quiet tier: reference timetable, not a boxed card. */}
             <section className="border-t border-zinc-800/40 pt-6 px-1">
               <h3 className="text-xs font-bold text-zinc-400 tracking-wide mb-1">Day-of schedule</h3>
-              <p className="text-xs text-zinc-500 mb-6">Tentative — doubles rounds run about an hour and start on the hour; singles (double-elimination) runs longer. Exact times post live with the draw on the <button onClick={() => { setActiveTab(wrapMode ? '2026' : 'draws'); window.scrollTo({ top: 0 }); }} className="text-[#fbbf24]/90 hover:text-[#fbbf24] font-semibold underline">Brackets tab</button>.</p>
+              <p className="text-xs text-zinc-500 mb-6">In 2026, doubles rounds lasted about an hour and singles rounds ran longer. See the draws on the <button onClick={() => { setActiveTab(wrapMode ? '2026' : 'draws'); window.scrollTo({ top: 0 }); }} className="text-[#fbbf24]/90 hover:text-[#fbbf24] font-semibold underline">Brackets tab</button>.</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
                   <div className="text-xs font-black uppercase tracking-widest text-[#fbbf24] mb-3">Saturday · Doubles</div>
@@ -3002,9 +3032,9 @@ export default function App() {
             <section className="border-t border-zinc-800/40 pt-6 px-1 text-center">
               <p className="text-sm text-zinc-400 leading-relaxed">
                 {(() => {
-                  const n = SCHOLARSHIP_WINNERS.reduce((s, w) => s + w.names.length, 0);
+                  const n = season.recipients.length + SCHOLARSHIP_WINNERS.reduce((s, w) => s + w.names.length, 0);
                   const total = SCHOLARSHIP_WINNERS.reduce((s, w) => s + (w.amount || 0), 0);
-                  return <>His legacy funds real scholars — <strong className="text-white">{n} students</strong>{total > 0 && <> and <strong className="text-white">${total.toLocaleString()}</strong></>} so far.</>;
+                  return <>Arian’s scholarship has supported <strong className="text-white">{n} students</strong>.{total > 0 && <> Awards through 2026 totaled <strong className="text-white">${total.toLocaleString()}</strong>.</>}</>;
                 })()}
               </p>
               <button onClick={() => { setActiveTab('scholarship'); window.scrollTo({ top: 0 }); }}
@@ -3029,6 +3059,17 @@ export default function App() {
                 An award honoring Arian's legacy of academic excellence and radiating positivity on the court — granted to graduating Dunlap tennis seniors through a short essay and their record as scholar-athletes.
               </p>
             </div>
+
+            {configLoaded && (
+              <section className="bg-[#151515] border border-zinc-800 rounded-3xl p-5 md:p-6 space-y-2">
+                <p className="text-[#fbbf24] text-xs font-black uppercase tracking-widest">2027 scholarship</p>
+                <h3 className="text-lg font-bold text-white">{season.scholarship}</h3>
+                <p className="text-sm text-zinc-300 leading-relaxed break-words">{season.details}</p>
+                {season.application && <SeasonLink action={season.application} />}
+              </section>
+            )}
+
+            {season.reviewing && scholarsList}
 
             {/* Fundraising progress — the whole reason for the tournament. The
                 header carries a mini version; this is the full meter on the tab
@@ -3064,7 +3105,7 @@ export default function App() {
             {/* Applicant-facing detail — collapsed by default so donors and the
                 community lead with the cause; applicants are one tap away. */}
             <Disclosure className="bg-[#151515] border border-zinc-800 rounded-3xl px-6 py-5 md:px-8"
-              summary={<span className="flex items-center gap-2"><GraduationCap className="w-4 h-4 text-[#fbbf24] shrink-0" /> Applying for the scholarship — essay, criteria &amp; eligibility</span>}>
+              summary={<span className="flex items-center gap-2"><GraduationCap className="w-4 h-4 text-[#fbbf24] shrink-0" /> 2026 application archive · Essay, criteria &amp; eligibility</span>}>
               <div className="space-y-6 mt-4">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   <div className="lg:col-span-2 bg-[#111] border border-zinc-800 rounded-3xl p-6 md:p-8">
@@ -3138,47 +3179,19 @@ export default function App() {
               <div className="p-5 md:p-6">
                 <div className="text-[10px] font-black uppercase tracking-widest text-[#fbbf24] mb-1.5">2026 Recipients · presented courtside</div>
                 <p className="text-sm text-zinc-300 leading-relaxed">
-                  Congratulations to <strong className="text-white">Noelle Daccache</strong> and <strong className="text-white">Anton Dahlin</strong>, the 2026 Arian Rahbar Memorial Scholarship recipients — presented at the 5th Annual, right where Arian loved to play. This year's class carries the legacy forward.
+                  Congratulations to <strong className="text-white">Noelle Daccache</strong> and <strong className="text-white">Anton Dahlin</strong>, the 2026 Arian Rahbar Memorial Scholarship recipients — presented at the 5th Annual, right where Arian loved to play.
                 </p>
               </div>
             </div>
 
-            <div className="bg-[#151515] border border-zinc-800 rounded-3xl p-6 md:p-8">
-              <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">Scholarship Recipients</h3>
-                <button onClick={() => setActiveTab('legacy')} className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-[#fbbf24] transition-colors">Arian's story → Legacy</button>
-              </div>
-              <ScholarsList />
-            </div>
+            {!season.reviewing && scholarsList}
 
-            {/* Fund-by-playing — quiet tier: Donate is this page's one primary
-                action; playing is a sentence with a link, not a rival gold CTA.
-                Retired in wrap season (the event is over); returns for 2027. */}
-            {!wrapMode && (
-            <div className="border-t border-zinc-800/40 pt-5 px-1 text-center sm:text-left">
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                <span className="text-zinc-300 font-semibold">Prefer to fund it by playing?</span> Every $40 entry goes straight to this scholarship — singles, doubles, or both, July 11–12.
-              </p>
-              <div className="mt-2 inline-block">
-                <RegisterCTA closed={regClosed} label="Register to play"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#fbbf24]/90 hover:text-[#fbbf24] underline underline-offset-4 transition-colors" />
-              </div>
-            </div>
-            )}
-
-            {/* Application link — kept low-key off-season; promote in spring */}
-            <div className="text-center pt-1">
-              <a href={SCHOLARSHIP_APPLY_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-500 hover:text-[#fbbf24] transition-colors">
-                <span>Scholarship Application — opens each spring</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
           </div>
         )}
 
       </main>
 
-      {!(activeTab === 'home' && wrapMode) && (
+      {configLoaded && season.notify && (activeTab !== 'home' || season.action) && (
         <section className="max-w-7xl w-full mx-auto px-4 pb-10 sm:px-6 lg:px-8">
           <NotifyMeBox source="footer" />
         </section>

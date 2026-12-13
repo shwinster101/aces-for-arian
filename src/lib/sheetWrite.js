@@ -29,7 +29,8 @@ const WRITE_API = '/api/write';
 // double-count. Every other type is a keyed upsert, absolute snapshot, or
 // prefix-scoped replace ('subscribe' is deduped server-side), so retries are
 // safe.
-const NO_RETRY_TYPES = new Set(['idea', 'ace-pledge', 'merch-order']);
+// Season publishes compare the previous revision. Check the sheet before resubmitting.
+const NO_RETRY_TYPES = new Set(['idea', 'ace-pledge', 'merch-order', 'season']);
 
 const RETRY_DELAYS_MS = [800, 2500]; // between attempts 1→2 and 2→3, ±30% jitter
 
@@ -43,7 +44,7 @@ const jitter = (ms) => Math.round(ms * (0.7 + Math.random() * 0.6));
 // The pre-adapter behavior, verbatim: fire-and-forget no-cors POST straight to
 // the Apps Script. Response unreadable by design → resolves confirmed:false.
 function legacyPost(type, payload, keepalive) {
-  if (type === 'merch-order') return Promise.resolve({ ok: false, confirmed: false, error: 'no-receipt' });
+  if (type === 'merch-order' || type === 'season') return Promise.resolve({ ok: false, confirmed: false, error: 'no-receipt' });
   try {
     fetch(SHEET_WRITE_URL, {
       method: 'POST',
@@ -93,6 +94,11 @@ export async function postWrite(type, payload, { keepalive = false } = {}) {
         adapterMissing = true;
         return legacyPost(type, payload, keepalive);
       }
+      if (res.ok && type === 'season') {
+        const receipt = await res.json();
+        if (receipt.ok !== true || receipt.revision !== payload.season.revision + 1)
+          return { ok: false, confirmed: false, error: 'season-unconfirmed' };
+      }
       if (res.ok && type === 'merch-order') {
         const receipt = await res.json();
         if (receipt.ok !== true || receipt.orderId !== payload.id) {
@@ -100,7 +106,7 @@ export async function postWrite(type, payload, { keepalive = false } = {}) {
         }
       }
       if (res.ok) return { ok: true, confirmed: true };
-      if (res.status === 400 || res.status === 413) {
+      if (res.status === 400 || res.status === 413 || type === 'season') {
         // A bad request stays bad — never retry it.
         let detail = '';
         try { detail = (await res.json()).error || ''; } catch { /* non-JSON */ }

@@ -1,3 +1,4 @@
+import { seasonError } from '../../src/lib/season.js';
 import { MERCH_PICKUP } from '../../src/lib/merch.js';
 
 // Write adapter: the browser POSTs here (same-origin) instead of straight to
@@ -41,6 +42,7 @@ const TYPES = {
   "matches-replace": (p) => p && str(p.event) && str(p.prefix),
   aces: (p) => p && Number.isFinite(Number(p.count)),
   status: (p) => str(p && p.name),
+  season: (p) => p && str(p.key) && !seasonError(p.season),
   config: (p) => p && typeof p === "object",
   announce: (p) => str(p && p.id),
   "announce-delete": (p) => str(p && p.id),
@@ -119,6 +121,13 @@ export async function onRequestPost({ request, env }) {
       return text.trim() === `order:${body.payload.id}`
         ? json(200, { ok: true, orderId: body.payload.id })
         : json(502, { ok: false, error: "order-unconfirmed" });
+    }
+    if (type === "season") {
+      const revision = body.payload.season.revision + 1;
+      if (text.trim() === 'season:' + revision) return json(200, { ok: true, revision });
+      if (text.trim() === 'forbidden') return json(403, { ok: false, error: 'forbidden' });
+      if (text.trim() === 'season:stale') return json(409, { ok: false, error: 'stale' });
+      return json(502, { ok: false, error: 'season-unconfirmed' });
     }
     const result = upstreamResult(text);
     if (!result.ok) {

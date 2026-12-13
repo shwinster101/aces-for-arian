@@ -139,6 +139,15 @@ function doPost(e) {
     if (body.token !== 'a4a-ea5316b9f5d5b04e49115a20') {
       return ContentService.createTextOutput('forbidden');
     }
+    // The shared ops token and client-side PIN are public. Publishing links
+    // requires a separate high-entropy key kept only in Script Properties.
+    if (body.type === 'season') {
+      var key = PropertiesService.getScriptProperties().getProperty('SEASON_KEY');
+      if (!key || !body.payload || body.payload.key !== key) return ContentService.createTextOutput('forbidden');
+      var receipt;
+      withLock_(function () { receipt = writeSeason_(body.payload.season); });
+      return ContentService.createTextOutput(receipt);
+    }
     if (['opsdesk', 'walkup', 'walkup-delete', 'opsdraw'].indexOf(body.type) >= 0 &&
         (body.payload.season || '2026') !== OPS_SEASON) {
       return ContentService.createTextOutput('error:wrong-season');
@@ -732,6 +741,32 @@ function rosterPayIntent_() {
     if (name && pay) out.push({ name: name, pay: pay.slice(0, 60) });
   }
   return out;
+}
+
+// One public Config row. Compare revisions under the lock so an older HQ
+// screen cannot silently overwrite a change another organizer just published.
+function writeSeason_(s) {
+  var sheet = sheetByName_('Config', ['Key', 'Value']);
+  var rows = readRows_(sheet);
+  var index = -1;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0]).trim().toLowerCase() !== 'season2027') continue;
+    if (index !== -1) return 'season:stale';
+    index = i;
+  }
+  var revision = index === -1 ? 0 : JSON.parse(rows[index][1]).revision;
+  if (!Number.isSafeInteger(revision) || revision !== s.revision) return 'season:stale';
+  // Explicit allowlist. Never serialize the request envelope, drafts or key.
+  var season = {
+    revision: revision + 1, saturday: s.saturday,
+    scholarship: s.scholarship, applicationUrl: s.applicationUrl,
+    recipients: s.scholarship === 'awarded' ? s.recipients : [],
+    registration: s.registration, registrationUrl: s.registrationUrl, resultsUrl: s.resultsUrl
+  };
+  var row = (index === -1 ? rows.length : index) + 2;
+  sheet.getRange(row, 1, 1, 2).setValues([['season2027', JSON.stringify(season)]]);
+  SpreadsheetApp.flush();
+  return 'season:' + season.revision;
 }
 
 // Staff-set scholarship meter — upserts raised/goal into the Config tab (Key |

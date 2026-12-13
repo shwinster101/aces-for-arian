@@ -1,3 +1,5 @@
+import { seasonError } from './season.js';
+
 // ==========================================
 // SHARED GOOGLE SHEET / CSV PIPELINE
 // ==========================================
@@ -47,7 +49,7 @@ export const SHEET_ID = "1u94hz6xL-WbLEQAOW9HLgSvKJ9B1LoqFX7lW1JMnjNM";
 // DEV (vite) has no Function, so it hits gviz directly — which means local dev
 // reads FALL BACK to the static defaults once the sheet is private (gviz 403s).
 // That's fine: the admin panel still works fully on localStorage in dev.
-const READ_BASE = import.meta.env.PROD ? "/api/sheet?tab=" : "";
+const READ_BASE = import.meta.env?.PROD ? "/api/sheet?tab=" : "";
 export const sheetCsv = (tab = "") =>
   READ_BASE
     ? `${READ_BASE}${encodeURIComponent(tab)}`
@@ -241,12 +243,14 @@ export function mapConfig(rows) {
     } else if (/goal|target/.test(key)) {
       const n = parseInt(val.replace(/[^0-9]/g, ""), 10);
       if (!isNaN(n)) out.goal = n;
-    } else if (/phase|wrap/.test(key)) {
-      // "phase: done" / "wrap: yes" flips the site to post-tournament WRAP
-      // MODE (record + celebration); "live"/"no" forces it back off. Absent =
-      // date-based default (see wrapMode in App.jsx).
-      if (/^(done|over|wrap(ped)?|post|y|yes|true|1|on)$/i.test(val)) out.wrap = true;
-      else if (/^(live|n|no|false|0|off)$/i.test(val)) out.wrap = false;
+    } else if (key === 'season2027') {
+      // A missing row is a fresh season. A malformed or duplicate row must
+      // never activate a form or be overwritten by the admin's defaults.
+      try {
+        const season = JSON.parse(val);
+        if ('season' in out || seasonError(season)) out.season = null;
+        else out.season = season;
+      } catch { out.season = null; }
     } else if (/final|lock/.test(key) && !/min/.test(key)) {
       // !min guard: without it this branch swallows "Finals min" (a schedule
       // number handled further down) and that knob silently never applies.
