@@ -43,6 +43,7 @@ const jitter = (ms) => Math.round(ms * (0.7 + Math.random() * 0.6));
 // The pre-adapter behavior, verbatim: fire-and-forget no-cors POST straight to
 // the Apps Script. Response unreadable by design → resolves confirmed:false.
 function legacyPost(type, payload, keepalive) {
+  if (type === 'merch-order') return Promise.resolve({ ok: false, confirmed: false, error: 'no-receipt' });
   try {
     fetch(SHEET_WRITE_URL, {
       method: 'POST',
@@ -91,6 +92,12 @@ export async function postWrite(type, payload, { keepalive = false } = {}) {
       if (res.status === 404 || res.status === 405) {
         adapterMissing = true;
         return legacyPost(type, payload, keepalive);
+      }
+      if (res.ok && type === 'merch-order') {
+        const receipt = await res.json();
+        if (receipt.ok !== true || receipt.orderId !== payload.id) {
+          return { ok: false, confirmed: false, error: 'order-unconfirmed' };
+        }
       }
       if (res.ok) return { ok: true, confirmed: true };
       if (res.status === 400 || res.status === 413) {

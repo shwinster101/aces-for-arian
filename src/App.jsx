@@ -1,3 +1,5 @@
+import archive from './2026.json';
+import { MERCH_PICKUP } from './lib/merch';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   ROSTER_CSV_URL,
@@ -186,14 +188,21 @@ function RegisterCTA({ closed, label = 'Register Here!', className = '' }) {
   );
 }
 
+// In 2026 singles M59 stood as the final and M60 decided fifth place.
+const singlesFinal = archive.matches.find(m => m.event === 'Singles' && m.num === '59');
+const doublesFinal = archive.matches.find(m => m.event === 'Doubles' && m.num === '15');
+const champions = { Singles: singlesFinal[singlesFinal.winner], Doubles: doublesFinal[doublesFinal.winner] };
+const runnersUp = {
+  Singles: singlesFinal[singlesFinal.winner === 'a' ? 'b' : 'a'],
+  Doubles: doublesFinal[doublesFinal.winner === 'a' ? 'b' : 'a'],
+};
+
 // Past champions + downloadable result archives, per event (singles | doubles).
-function HallOfFame({ champs2026 = null, runners2026 = null, onSeeDraws = null }) {
-  // 2026 cards, derived from the live final results the night the tournament
-  // ends (no PDF yet — swap in hardcoded names + the results PDF when the
-  // archive files land, like the 2025 entries below).
-  const current = [];
-  if (champs2026 && champs2026.Singles) current.push({ year: '2026', label: '2026 Singles Champion', name: champs2026.Singles, single: true, format: '32-player double elimination', podium: runners2026 && runners2026.Singles ? [{ place: '2nd', name: runners2026.Singles }] : [] });
-  if (champs2026 && champs2026.Doubles) current.push({ year: '2026', label: '2026 Doubles Champions', name: champs2026.Doubles, single: false, format: '16-team compass draw', podium: runners2026 && runners2026.Doubles ? [{ place: '2nd', name: runners2026.Doubles }] : [] });
+function HallOfFame({ onSeeDraws }) {
+  const current = [
+    { year: '2026', label: '2026 Singles Champion', name: champions.Singles, single: true, format: '32-player double elimination', podium: [{ place: '2nd', name: runnersUp.Singles }] },
+    { year: '2026', label: '2026 Doubles Champions', name: champions.Doubles, single: false, format: '19-team compass draw with play-ins', podium: [{ place: '2nd', name: runnersUp.Doubles }] },
+  ];
   const champs2025 = [
     { label: '2025 Singles Champion', name: 'Alex', single: true, format: '32-player double elimination', podium: [{ place: '2nd', name: 'Andrew' }, { place: '3rd', name: 'Shaan' }], pdf: '/archive/aces-for-arian-2025-singles.pdf' },
     { label: '2025 Doubles Champions', name: 'Greyson & Andy', single: false, format: '16-team compass draw', podium: [], pdf: '/archive/aces-for-arian-2025-doubles.pdf' },
@@ -408,24 +417,6 @@ const SCHOLARSHIP_WINNERS = [
 // Flattened, captioned slides across every album.
 const GALLERY = ALBUMS.flatMap(a => a.images.map(src => ({ src, caption: a.year })));
 
-// Fallback announcements — shown until the live Announcements tab returns
-// rows (same pattern as fallbackRoster), so the section launches with real
-// content even before the Apps Script redeploy that activates live posting.
-// Forecast source: Apple Weather (Dunlap), refreshed Sat 2026-07-11 ~7 AM.
-// Event-morning read: NO rain either day. Saturday cloudy start 67°F, 72°F at
-// the 9 AM first serve, 70s→low 80s through play, partly cloudy ~4 PM (high
-// 84°F, gusts to 12 mph); Sunday all sun 63→86°F. Temps are Apple-exact.
-// First serve 9 AM both days (see EVENT_START in lib/schedule.js).
-const FALLBACK_ANNOUNCEMENTS = [
-  {
-    id: 'fallback-weather-sat-0711',
-    ts: '2026-07-11T07:00:00-05:00',
-    event: 'Both',
-    category: 'weather',
-    message: "Perfect tournament weather — no rain today or tomorrow (update Sat 7/11 AM). Cloudy and comfortable for the 9:00 first serve (~72°F), climbing through the 70s into the low 80s during play, light breeze, sun breaking out this afternoon (high ~84°F; Sunday ~86°F and all sun). Bring a FULL water bottle and hydrate between matches — the heat sneaks up once the sun's out.",
-  },
-];
-
 // ==========================================
 // 2. THE SINGLE SOURCE OF TRUTH (DATA)
 // ==========================================
@@ -437,7 +428,6 @@ const FALLBACK_ANNOUNCEMENTS = [
 // QR-code permalink (opens the Venmo app to pay @acesforarian directly when
 // tapped on mobile — handy for courtside payments), so it doubles as both
 // the "Donate" link and the Step 2 entry-fee link below.
-const VENMO_HANDLE = "@acesforarian";
 const VENMO_URL = "https://venmo.com/code?user_id=4618810715800962447&created=1781373203.858971&printed=1";
 // Where the header "Donate" button sends people.
 const DONATE_URL = VENMO_URL;
@@ -465,7 +455,7 @@ const SEEDS_FINAL = false;
 // The ops Seeding console is unaffected either way. Doubles revealed
 // 2026-07-09; Singles revealed 2026-07-10 (Sunday draw now public).
 const DRAWS_PUBLIC = { Doubles: true, Singles: true };
-const anyDrawsPublic = DRAWS_PUBLIC.Doubles || DRAWS_PUBLIC.Singles;
+const ARCHIVE_DRAWS = { Doubles: true, Singles: true };
 
 // (Legacy draw templates — seedOrder/singleElim/losersBracket32/Slot/
 // MatchCard/Bracket — retired 2026-07-10: both events now render on the
@@ -606,18 +596,13 @@ const ORDER_FIELDS = {
   ],
 };
 
-// Two-step merch order: capture the details (name/variant/qty) and send them
-// to the organizers through the write path (merch-order -> MerchOrders tab +
-// email once the Apps Script handler is deployed), THEN hand off to Venmo.
-// Payment NEVER depends on the write landing: step 2 always renders the real
-// Venmo anchor plus the put-it-in-the-note fallback line, so the flow is
-// exactly as robust as the old direct link even offline or pre-redeploy.
 function MerchOrderModal({ item, onClose }) {
   const [sel, setSel] = useState({});
   const [qty, setQty] = useState(1);
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
   const [step, setStep] = useState(1);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [sending, setSending] = useState(false);
   const fields = ORDER_FIELDS[item.key] || [];
   const ready = name.trim().length >= 2 && fields.every(f => sel[f.k]);
@@ -631,11 +616,9 @@ function MerchOrderModal({ item, onClose }) {
   }, [onClose]);
 
   const submit = async () => {
-    if (!ready || sending) return;
+    if (!MERCH_PICKUP || !ready || sending || unconfirmed) return;
     setSending(true);
-    // merch-order is in NO_RETRY_TYPES (it emails) — single attempt, and we
-    // advance to the pay step regardless of the result (see contract above).
-    await postWrite('merch-order', {
+    const receipt = await postWrite('merch-order', {
       id: `MO-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4).toString(36)}`,
       item: item.label,
       variant: sel.variant || '',
@@ -646,7 +629,8 @@ function MerchOrderModal({ item, onClose }) {
       price: total,
     });
     setSending(false);
-    setStep(2);
+    if (receipt.ok && receipt.confirmed) setStep(2);
+    else setUnconfirmed(true);
   };
 
   const chip = (on) => `px-3 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition min-h-10 ${on ? 'bg-[#fbbf24] text-black' : 'bg-[#111] text-zinc-400 border border-zinc-800 hover:bg-zinc-900'}`;
@@ -686,7 +670,13 @@ function MerchOrderModal({ item, onClose }) {
             <input value={contact} onChange={(e) => setContact(e.target.value)} maxLength={200}
               placeholder="Phone or email (optional, for pickup questions)"
               className="w-full bg-[#111] border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#fbbf24]/40 transition-colors" />
-            <button onClick={submit} disabled={!ready || sending}
+            {unconfirmed && (
+              <p role="alert" className="text-sm text-amber-300">
+                We couldn’t confirm your order. Please don’t pay or order again.
+                Contact <a className="underline" href="mailto:acesforarian@gmail.com">acesforarian@gmail.com</a> to check.
+              </p>
+            )}
+            <button onClick={submit} disabled={!ready || sending || unconfirmed}
               className="w-full inline-flex items-center justify-center gap-2 bg-[#fbbf24] hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-black font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition-colors">
               {sending ? 'Sending…' : `Continue — $${total}`}
             </button>
@@ -694,7 +684,7 @@ function MerchOrderModal({ item, onClose }) {
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-zinc-300 leading-relaxed">
-              Your order details are on their way to the organizers. Last step: send <strong className="text-[#fbbf24]">${total}</strong> on Venmo and we&rsquo;ll have your gear ready at the locker.
+              Order confirmed. Send <strong className="text-[#fbbf24]">${total}</strong> on Venmo. {MERCH_PICKUP}
             </p>
             <a href={VENMO_URL} target="_blank" rel="noopener noreferrer"
               className="w-full inline-flex items-center justify-center gap-2 bg-[#fbbf24] hover:bg-amber-400 text-black font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition-colors">
@@ -746,7 +736,7 @@ function ScholarsList({ showDonate = false }) {
       </div>
 
       <p className="text-[11px] text-zinc-500 mt-3 leading-relaxed">
-        Scholars are selected each spring; the newest class's awards are funded by that summer's tournament — so this weekend's entries and donations back the 2026 scholars above.
+        Scholars are selected each spring; the newest class's awards are funded by that summer's tournament — the 2026 tournament funded the 2026 scholars above.
       </p>
 
       <div className="mt-3 bg-[#111] border border-zinc-800 rounded-xl p-4 flex items-center gap-4">
@@ -781,7 +771,7 @@ const TABS = [
   { id: 'scholarship', label: 'Scholarship', icon: GraduationCap, blurb: 'Apply, recipients & the cause' },
   { id: 'legacy', label: 'Legacy', icon: Heart, blurb: "Arian's story, Hall of Fame & past results" },
   { id: 'photos', label: 'Photos', icon: ImageIcon, blurb: 'Tournament memories, 2020 to today' },
-  { id: 'merch', label: 'Merch', icon: ShoppingBag, blurb: 'Tournament tees & gear' },
+  { id: 'merch', label: 'Merch', icon: ShoppingBag, blurb: 'Gear & order availability' },
   { id: 'rules', label: 'Rules', icon: BookOpen, blurb: 'Format, schedule & FAQ' },
   { id: 'draws', label: 'Brackets', icon: Award, blurb: 'Your match, live court board & scores' },
 ];
@@ -793,6 +783,7 @@ const TAB_SLUGS = { draws: 'brackets' };
 const slugForTab = (id) => TAB_SLUGS[id] || id;
 const tabForSlug = (slug) => {
   if (!slug) return null;
+  if (slug === '2026' || slug === '2026-rules') return slug;
   // The public "Seeds" tab was retired (seed order is committee-private; the
   // draw is the only public surface) — send old #seeding links to Brackets.
   if (slug === 'seeding') return 'draws';
@@ -1168,31 +1159,31 @@ function NotifyMeBox({ source = 'site' }) {
     else setFailed(true);
   };
   return (
-    <div className="bg-[#151515] border border-zinc-800 rounded-3xl p-6 md:p-7">
-      <div className="flex items-center gap-2.5">
-        <Mail className="h-4 w-4 text-[#fbbf24] shrink-0" />
-        <h3 className="text-sm font-black text-white uppercase tracking-wider">Get next year's date + updates</h3>
-      </div>
-      <p className="text-xs text-zinc-400 mt-1 mb-1 max-w-2xl leading-relaxed">Drop your email and we'll send you the date, the registration link, and tournament news for next year — nothing else.</p>
-      <p className="text-[10px] text-zinc-600 mb-4 max-w-2xl leading-relaxed">Never sold or shared — email <a href="mailto:acesforarian@gmail.com?subject=Unsubscribe" className="underline underline-offset-2 hover:text-zinc-400 transition-colors">acesforarian@gmail.com</a> anytime to opt out.</p>
+    <div className={source === 'wrap-hero' ? '' : 'bg-[#151515] border border-zinc-800 rounded-3xl p-6 md:p-7'}>
+      {source !== 'wrap-hero' && (
+        <h3 className="flex items-center gap-2.5 text-sm font-black text-white uppercase tracking-wider mb-3">
+          <Mail className="h-4 w-4 text-[#fbbf24] shrink-0" /> 2027 registration updates
+        </h3>
+      )}
       {sent ? (
         <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-4 py-3 text-sm text-emerald-300">
-          Thanks — we'll send you next year's date and updates. <button onClick={() => setSent(false)} className="text-emerald-400/80 hover:text-emerald-200 underline underline-offset-2 ml-1">Add another</button>
+          Thanks! We’ll email you when registration opens. <button onClick={() => setSent(false)} className="text-emerald-400/80 hover:text-emerald-200 underline underline-offset-2 ml-1">Add another</button>
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-2.5">
           {failed && <SendFailedNote />}
-          <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex flex-col md:flex-row gap-2.5">
             <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" maxLength={500}
-              placeholder="you@email.com"
-              className="sm:flex-1 bg-[#111] border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#fbbf24]/40 transition-colors" />
+              aria-label="Email for registration updates" autoComplete="email" placeholder="you@email.com"
+              className="min-w-0 sm:flex-1 bg-[#111] border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-[#fbbf24] transition-colors" />
             <button type="submit" disabled={!valid(email) || sending}
-              className="shrink-0 inline-flex items-center justify-center gap-2 bg-[#fbbf24] hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-black font-black text-xs uppercase tracking-wider px-6 py-3 rounded-xl transition-colors">
-              {sending ? 'Sending…' : 'Notify me'}
+              className="shrink-0 bg-[#fbbf24] hover:bg-amber-400 disabled:bg-amber-200 disabled:cursor-not-allowed text-black font-black text-sm px-4 py-3 rounded-xl transition-colors">
+              {sending ? 'Sending…' : 'Notify me when registration opens'}
             </button>
           </div>
         </form>
       )}
+      <p className="text-xs text-zinc-400 mt-3 leading-relaxed">Registration and tournament updates only. We never sell or share your email. <a href="mailto:acesforarian@gmail.com?subject=Unsubscribe" className="underline underline-offset-2 hover:text-white">Unsubscribe by email</a>.</p>
     </div>
   );
 }
@@ -1221,21 +1212,19 @@ export default function App() {
   const [rawRoster, setRawRoster] = useState(fallbackRoster);
   const [rosterLive, setRosterLive] = useState(false);
   const [opsStatus, setOpsStatus] = useState({}); // OpsStatus tab: name -> Verified/Pending overlay
+  const [fundLoaded, setFundLoaded] = useState(false);
   const [config, setConfig] = useState({});        // from the "Config" tab
-  const [seeds, setSeeds] = useState([]);            // from the sanitized "SeedBoardPublic" tab — never raw committee data
-  const [seedsLive, setSeedsLive] = useState(false); // true once real SeedBoardPublic rows loaded (empty = all-TBD draft draw)
+  const [liveSeeds, setSeeds] = useState([]);
   const [gallery, setGallery] = useState(GALLERY);  // from the "Photos" tab
-  const [matches, setMatches] = useState([]);       // live scores, from the "Matches" tab
-  const [matchesLive, setMatchesLive] = useState(false);
+  const [liveMatches, setMatches] = useState([]);
   const [matchesUpdated, setMatchesUpdated] = useState('');
   const [matchesLastOkAt, setMatchesLastOkAt] = useState(0);
-  const [aces, setAces] = useState(0);              // live ace count, from the "Aces" tab
-  const [acesLive, setAcesLive] = useState(false);
+  const [liveAces, setAces] = useState(0);
   // Ace Pledge joiners (wrap mode) — count read from the public AcePledges
   // tab; -1 = not loaded/absent (hide the count, keep the join button).
   const [pledgers, setPledgers] = useState(-1);
   const [pledged, setPledged] = useState(() => { try { return localStorage.getItem('a4a-acepledge') === '1'; } catch { return false; } });
-  const [announcements, setAnnouncements] = useState(FALLBACK_ANNOUNCEMENTS); // staff posts, newest first
+  const [announcements, setAnnouncements] = useState([]);
   // Per-post banner dismissal — survives reloads so the banner never nags.
   const [dismissedAnnounce, setDismissedAnnounce] = useState(() => {
     try { return localStorage.getItem('a4a-announce-dismissed') || ''; } catch { return ''; }
@@ -1252,6 +1241,17 @@ export default function App() {
     try { return new Map(JSON.parse(localStorage.getItem('a4a-live-since') || '[]')); } catch { return new Map(); }
   });
 
+  // A permanent deep link keeps the 2026 draw available after the live Sheet rolls over.
+  const seasonOver = config.wrap ?? (now >= dayStartMs('Singles') + 15 * 3600000);
+  const wrapMode = seasonOver || activeTab === '2026' || activeTab === '2026-rules';
+  const drawsPublic = wrapMode ? ARCHIVE_DRAWS : DRAWS_PUBLIC;
+  const anyDrawsPublic = drawsPublic.Doubles || drawsPublic.Singles;
+  const seeds = wrapMode ? archive.seeds : liveSeeds;
+  const matches = wrapMode ? archive.matches : liveMatches;
+  const aces = wrapMode ? archive.aces : liveAces;
+  const seedsLive = seeds.length > 0;
+  const matchesLive = matches.length > 0;
+
   // Field-lock lifecycle: the Config tab's "Seeds Final" row (set from the
   // ops console or by hand in the sheet) overrides the SEEDS_FINAL constant.
   // Locked = seeds badge flips to "Final Seeds" and the brackets show BYEs
@@ -1259,13 +1259,13 @@ export default function App() {
   // seedsLive: config and the seed board load independently, so without this
   // gate a locked flag + failed/slow seed fetch would render an authoritative-
   // looking all-BYE draw before any real names have loaded.
-  const seedsFinal = config.seedsFinal ?? SEEDS_FINAL;
+  const seedsFinal = wrapMode || (config.seedsFinal ?? SEEDS_FINAL);
   const showByes = seedsFinal && seedsLive;
 
   // Auto-sync the roster from the published Google Sheet; fails over silently
   // to fallbackRoster so the dashboard never breaks.
   useEffect(() => {
-    if (!ROSTER_CSV_URL) return;
+    if (wrapMode || !ROSTER_CSV_URL) return;
     let cancelled = false;
     fetch(ROSTER_CSV_URL)
       .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
@@ -1275,7 +1275,7 @@ export default function App() {
       })
       .catch(() => { /* keep fallbackRoster */ });
     return () => { cancelled = true; };
-  }, []);
+  }, [wrapMode]);
 
   // Auto-sync Config / Seeds / Photos / OpsStatus from their tabs; each fails
   // over silently to the static defaults so a missing tab never breaks the
@@ -1292,14 +1292,16 @@ export default function App() {
     const load = () => {
       grab(CONFIG_CSV_URL).then(rows => {
         const cfg = mapConfig(rows);
-        if (!cancelled && Object.keys(cfg).length) setConfig(cfg);
-      }).catch(() => {});
+        if (!cancelled) setConfig(cfg);
+      }).catch(() => {
+        if (!cancelled) setConfig(prev => ({ ...prev, raised: undefined, goal: undefined }));
+      }).finally(() => { if (!cancelled) setFundLoaded(true); });
 
       // Sanitized seed board ONLY — see SEED_BOARD_PUBLIC_CSV_URL in lib/sheet.js.
       // Never point this at committee-side seed data.
-      grab(SEED_BOARD_PUBLIC_CSV_URL).then(rows => {
+      if (!wrapMode) grab(SEED_BOARD_PUBLIC_CSV_URL).then(rows => {
         const s = mapSeeds(rows);
-        if (!cancelled && s.length) { setSeeds(s); setSeedsLive(true); }
+        if (!cancelled && s.length) setSeeds(s);
       }).catch(() => {});
 
       grab(PHOTOS_CSV_URL).then(rows => {
@@ -1310,7 +1312,7 @@ export default function App() {
       // Admin reg-status overlay (Name|Status) — merged over the roster's own
       // Status column below so an admin "Confirmed" shows as Verified publicly.
       // Empty/missing tab just means no overrides (board uses the sheet's Status).
-      grab(OPSSTATUS_CSV_URL).then(rows => {
+      if (!wrapMode) grab(OPSSTATUS_CSV_URL).then(rows => {
         if (!cancelled) setOpsStatus(mapOpsStatus(rows));
       }).catch(() => {});
 
@@ -1319,13 +1321,13 @@ export default function App() {
     load();
 
     return () => { cancelled = true; clearTimeout(timer); };
-  }, []);
+  }, [wrapMode]);
 
   // Live match scores from a published sheet. Polls every 60s; on a failed
   // fetch it backs off (60s -> 120s -> 240s max), resetting to 60s on success.
   // Hidden entirely until the "Matches" tab has rows.
   useEffect(() => {
-    if (!MATCHES_CSV_URL) return;
+    if (wrapMode || !MATCHES_CSV_URL) return;
     let cancelled = false, timer, delay = 60000;
     const load = () => fetch(MATCHES_CSV_URL)
       .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
@@ -1350,7 +1352,6 @@ export default function App() {
             return seen;
           });
           setMatches(m);
-          setMatchesLive(true);
           setMatchesUpdated(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
           setMatchesLastOkAt(Date.now());
         }
@@ -1359,7 +1360,7 @@ export default function App() {
       .finally(() => { if (!cancelled) timer = setTimeout(load, delay); });
     load();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, []);
+  }, [wrapMode]);
 
   // Live ace counter — same poll/backoff shape as Matches above. Hidden
   // entirely (mapAces returns null) until the admin's first +1 creates the
@@ -1373,7 +1374,7 @@ export default function App() {
         if (cancelled) return;
         delay = 60000;
         const a = mapAces(parseCSV(text));
-        if (a) { setAces(a.count); setAcesLive(true); }
+        if (a) setAces(a.count);
         // Piggyback the Ace Pledge joiner count on the same cadence — the
         // tab shares the Aces tab's single-Count shape, so mapAces reads it.
         fetch(ACE_PLEDGES_CSV_URL)
@@ -1389,10 +1390,9 @@ export default function App() {
 
   // Staff announcements — same poll/backoff shape as Matches. 60s cadence
   // because these are time-critical (weather holds, round calls); the edge
-  // cache absorbs the crowd. Falls back to FALLBACK_ANNOUNCEMENTS until the
-  // live tab has rows.
+  // cache absorbs the crowd.
   useEffect(() => {
-    if (!ANNOUNCEMENTS_CSV_URL) return;
+    if (wrapMode || !ANNOUNCEMENTS_CSV_URL) return;
     let cancelled = false, timer, delay = 60000;
     const load = () => fetch(ANNOUNCEMENTS_CSV_URL)
       .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
@@ -1406,7 +1406,7 @@ export default function App() {
       .finally(() => { if (!cancelled) timer = setTimeout(load, delay); });
     load();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, []);
+  }, [wrapMode]);
 
   // Heartbeat: re-render every 30s so the "Live" badges can flip to
   // "reconnecting…" on their own once a feed has been stale for >3 min.
@@ -1432,7 +1432,10 @@ export default function App() {
   // the URL hash in sync as tabs change (replaceState, so it doesn't pile up
   // history). Lets the admin's "View live ↗" jump straight to the right view.
   useEffect(() => {
-    const apply = () => { const id = tabForSlug(location.hash.replace(/^#/, '')); if (id) setActiveTab(id); };
+    const apply = () => {
+      const id = tabForSlug(location.hash.replace(/^#/, ''));
+      if (id) { setActiveTab(id); window.scrollTo({ top: 0 }); }
+    };
     window.addEventListener('hashchange', apply);
     return () => window.removeEventListener('hashchange', apply);
   }, []);
@@ -1499,14 +1502,15 @@ export default function App() {
   // so the public draw, the court board, and Live Scores all read the same —
   // privacy-light, with the class year, and matching what ops posts.
   const bracketYearMap = useMemo(() => new Map(roster.map(p => [normName(p.name), p.classYear])), [roster]);
-  const publicLabel = (name) => shortLabel(name, bracketYearMap);
+  const publicLabel = (name) => wrapMode ? name : shortLabel(name, bracketYearMap);
   // Scholarship total is staff-controlled. Config "raised" is the authoritative
   // public total; do not infer dollars from Verified entries because Verified
   // means confirmed entry, not paid. The live ace chip is a teaser/count only;
   // add ace pledge dollars to Config "raised" when they should affect the meter.
-  const scholarshipGoal = config.goal ?? 1750;
-  const calculatedFunding = config.raised ?? 580;
-  const percentageGoal = Math.min(Math.round((calculatedFunding / scholarshipGoal) * 100), 100);
+  const { goal: scholarshipGoal, raised: calculatedFunding } = config;
+  const fundReady = Number.isFinite(calculatedFunding) && Number.isFinite(scholarshipGoal) && scholarshipGoal > 0;
+  const fundStatus = fundLoaded ? 'Total unavailable' : 'Loading total…';
+  const percentageGoal = fundReady ? Math.min(Math.round((calculatedFunding / scholarshipGoal) * 100), 100) : 0;
   const showScholarshipBar = config.showBar ?? true;
   // Header declutter: the $ meter is page furniture on tabs that aren't about
   // the fund — show it only where it belongs (Home + Scholarship). Donate
@@ -1516,7 +1520,7 @@ export default function App() {
   // A feed counts as "Live" only if its last good fetch was under 3 min ago;
   // otherwise the badge honestly shows "reconnecting…".
   const FRESH_MS = 180000;
-  const matchesFresh = matchesLive && matchesLastOkAt && now - matchesLastOkAt < FRESH_MS;
+  const matchesFresh = !wrapMode && matchesLive && matchesLastOkAt && now - matchesLastOkAt < FRESH_MS;
 
   // Courts are assigned dynamically (the next match goes to whichever court
   // opens first), so the stable structure is: matches currently ON a court
@@ -1527,45 +1531,14 @@ export default function App() {
   // building draws; a hidden event's rows must be invisible everywhere
   // (boards, scores, search, tracker) until its DRAWS_PUBLIC flag flips.
   // Polling keeps running, so a reveal lights everything up at once.
-  const publicMatches = useMemo(() => matches.filter(m => DRAWS_PUBLIC[m.event]), [matches]);
+  const publicMatches = useMemo(() => matches.filter(m => drawsPublic[m.event]), [matches, drawsPublic]);
 
-  // WRAP MODE — the weekend is over: the site flips from live tool to record
-  // + celebration (live widgets read as BROKEN once play stops, not finished).
-  // Auto-on from ~midnight after singles day; a Config row ("phase: done" /
-  // "wrap: no") overrides either way.
-  const sdMs = dayStartMs('Singles');
-  const wrapMode = config.wrap != null ? config.wrap : (Number.isFinite(sdMs) && now >= sdMs + 15 * 3600000);
-  // 2026 champions, derived live from the posted finals — nothing hardcoded
-  // the night the tournament ends. Singles: the GF reset (M63) decides it
-  // when played, else the Grand Final (M62). Doubles: the East final (M15).
-  const champName = (m) => (m && m.status === 'final' && (m.winner === 'a' || m.winner === 'b') ? (m.winner === 'a' ? m.a : m.b) : null);
-  const finalByNum = (evt, n) => publicMatches.find(m => m.event === evt && Number(m.num) === n);
-  const loserName = (m) => (m && m.status === 'final' && (m.winner === 'a' || m.winner === 'b') ? (m.winner === 'a' ? m.b : m.a) : null);
-  // Title decider chain: the GF reset when played, else the Grand Final —
-  // else the WINNERS FINAL (M59): in 2026 the semifinalists opted out of the
-  // comeback crossover, so M59 stood as the Grand Final (Andy d. Graham) and
-  // M60 became the backdraw final (5th–6th). Only wrap-mode surfaces render
-  // champions, so this can't prematurely crown anyone on a live day.
-  const singlesDecider = [63, 62, 59].map(n => finalByNum('Singles', n)).find(m => champName(m)) || null;
-  const singlesEndedAtWF = !champName(finalByNum('Singles', 62)) && !champName(finalByNum('Singles', 63)) && !!champName(finalByNum('Singles', 59));
-  const champions = {
-    Singles: champName(singlesDecider),
-    Doubles: champName(finalByNum('Doubles', 15)),
-  };
-  // Runner-up = the loser of whichever match DECIDED the title (the GF reset
-  // when it was played, else the Grand Final; the East final for doubles).
-  const runnersUp = {
-    Singles: loserName(singlesDecider),
-    Doubles: loserName(finalByNum('Doubles', 15)),
-  };
-  // Join the Ace Pledge: bump the public joiner count (fire-and-forget, once
-  // per device), then hand off to Venmo with the amount in the copy. The
-  // count is display-only celebration — the dollars move on Venmo.
-  // Wrap-mode nav naming: results-seekers this week should spot the draws in
-  // one glance — "Brackets" reads live-tool, "2026 Results" reads archive.
+  // The archived rules live under Results, with the old #rules link preserved.
+  const navTab = wrapMode && ['2026', 'rules', '2026-rules'].includes(activeTab) ? 'draws' : activeTab;
+  const visibleTabs = TABS.filter(tab => !wrapMode || tab.id !== 'rules');
   const tabLabel = (tab) => (wrapMode && tab.id === 'draws' ? '2026 Results' : wrapMode && tab.id === 'home' ? 'Home' : tab.label);
   const tabBlurb = (tab) => (wrapMode && tab.id === 'draws' ? 'Final draws, results & champions'
-    : wrapMode && tab.id === 'home' ? 'Champions, the Ace Pledge & thank-yous' : tab.blurb);
+    : wrapMode && tab.id === 'home' ? 'July 10–11, 2027 & registration updates' : tab.blurb);
 
   const joinAcePledge = () => {
     if (!pledged) {
@@ -1596,7 +1569,7 @@ export default function App() {
   const boardUpdated = matchesUpdated;
   // Tournament-live switch: flips when ops posts the first match (post-
   // reveal only). Drives the phase-aware ordering + the Home live strip.
-  const liveDay = boardLive;
+  const liveDay = !wrapMode && boardLive;
 
   // Schedule inputs for the "when's my next match" estimate — staff-set via
   // the ops Schedule card (Config tab), else sensible defaults.
@@ -1634,7 +1607,7 @@ export default function App() {
   const dPIns = seedsLive ? Math.max(0, Math.min(dTeamsRaw.length - 16, 8)) : 0;
   const dTeams = dTeamsRaw.map(publicLabel);
   const dEastNames = dTeamsRaw.slice(0, 16).map((n, i) => (dPIns > 0 && i + 1 > 16 - dPIns ? null : publicLabel(n)));
-  const publicEvents = ['Doubles', 'Singles'].filter(e => DRAWS_PUBLIC[e]);
+  const publicEvents = ['Doubles', 'Singles'].filter(e => drawsPublic[e]);
   const pInsFor = (evt) => (evt === 'Doubles' ? dPIns : 0);
 
   // ONE clock per match, EVERY match ("every team's first match at least" —
@@ -1654,6 +1627,7 @@ export default function App() {
   const clockByEvent = Object.fromEntries(publicEvents.map((evt) => {
     const proj = projByEvent[evt];
     return [evt, (n) => {
+      if (wrapMode) return null;
       const d = proj.get(Number(n));
       if (d) return `~${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
       const fm = engineRowsFor(evt).get(Number(n));
@@ -1669,7 +1643,7 @@ export default function App() {
   // initial survives only to split duplicate first names.
   const dupSet = useMemo(() => dupFirstNames([
     ...publicMatches.flatMap(m => [m.a, m.b]),
-    ...seeds.filter(s => DRAWS_PUBLIC[s.type === 'Doubles' ? 'Doubles' : 'Singles']).map(s => publicLabel(s.name)),
+    ...seeds.filter(s => drawsPublic[s.type === 'Doubles' ? 'Doubles' : 'Singles']).map(s => publicLabel(s.name)),
   ]), [publicMatches, seeds]); // eslint-disable-line react-hooks/exhaustive-deps
   const bTeam = (s) => {
     const v = (s || '').trim();
@@ -1742,16 +1716,16 @@ export default function App() {
               <div className="flex items-center gap-4">
                 <BrandLogo className="w-12 h-12 md:w-14 md:h-14 shrink-0" />
                 <h1 className="text-xl md:text-2xl font-black tracking-wide uppercase text-white">
-                  Aces for Arian <span className="text-base md:text-lg font-light text-[#fefcbf]">2026</span>
+                  Aces for Arian <span className="text-base md:text-lg font-light text-[#fefcbf]">{wrapMode ? 2027 : 2026}</span>
                 </h1>
               </div>
             </div>
 
-            {/* Live ace count — event-window color only (live day / wrap), and
-                hidden until the admin's first +1 (acesLive). The old "5 Years"
+            {/* Live ace count — event-window color only, and
+                hidden until the admin's first +1. The old "5 Years"
                 badge moved out of the permanent header chrome; the milestone
                 already lives in the Legacy story. */}
-            {acesLive && aces > 0 && (liveDay || wrapMode) && (
+            {aces > 0 && liveDay && (
               <div className="flex flex-wrap items-center justify-start gap-2 self-start md:self-center">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#fbbf24] bg-[#fbbf24]/10 border border-[#fbbf24]/30 rounded-full px-3 py-1.5 whitespace-nowrap">
                   <TennisBallIcon className="w-3.5 h-3.5 shrink-0" />
@@ -1765,15 +1739,17 @@ export default function App() {
                 {showHeaderMeter && (
                   <div className="min-w-0">
                     <span className="text-[9px] text-[#fbbf24] font-bold uppercase tracking-widest block mb-0.5 whitespace-nowrap">Scholarship Fund</span>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-base font-black text-white">${calculatedFunding}</span>
-                      <span className="text-[10px] text-zinc-300">/ ${scholarshipGoal}</span>
-                    </div>
+                    {fundReady ? (
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-base font-black text-white">${calculatedFunding}</span>
+                        <span className="text-[10px] text-zinc-300">/ ${scholarshipGoal}</span>
+                      </div>
+                    ) : <span role="status" className="text-xs text-zinc-300">{fundStatus}</span>}
                   </div>
                 )}
                 {/* Inline bar on desktop; mobile gets a full-width bar below so it
                     isn't squished into ~60px next to the label + donate button. */}
-                {showHeaderMeter && (
+                {showHeaderMeter && fundReady && (
                   <div className="hidden md:block w-24 h-2 bg-black/50 rounded-full overflow-hidden">
                     <div className="h-full bg-[#fbbf24] rounded-full" style={{ width: `${percentageGoal}%` }}></div>
                   </div>
@@ -1788,7 +1764,7 @@ export default function App() {
                   <span>Donate</span>
                 </a>
               </div>
-              {showHeaderMeter && (
+              {showHeaderMeter && fundReady && (
                 <div className="md:hidden mt-2 h-1.5 bg-black/50 rounded-full overflow-hidden">
                   <div className="h-full bg-[#fbbf24] rounded-full" style={{ width: `${percentageGoal}%` }}></div>
                 </div>
@@ -1808,8 +1784,8 @@ export default function App() {
           {/* Single scrollable row on phones (was wrapping to 3 rows and eating
               ~a quarter of the viewport); the active tab auto-scrolls into view. */}
           <nav ref={navRef} className="flex-1 flex flex-nowrap overflow-x-auto no-scrollbar items-center justify-start gap-x-5 py-2.5 md:gap-x-8 md:py-3">
-            {TABS.map((tab) => {
-              const active = activeTab === tab.id;
+            {visibleTabs.map((tab) => {
+              const active = navTab === tab.id;
               return (
                 <button
                   key={tab.id}
@@ -1847,8 +1823,8 @@ export default function App() {
               </button>
             </div>
             <div className="p-3 space-y-1">
-              {TABS.map((tab) => {
-                const active = activeTab === tab.id;
+              {visibleTabs.map((tab) => {
+                const active = navTab === tab.id;
                 return (
                   <button key={tab.id} onClick={() => { setActiveTab(tab.id); setMenuOpen(false); }}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-colors ${active ? 'bg-[#fbbf24] text-black' : 'text-zinc-100 hover:bg-white/5'}`}>
@@ -1894,9 +1870,21 @@ export default function App() {
         {activeTab === 'home' && (
           <div className="space-y-6 animate-fade-in">
 
-            {/* THAT'S A WRAP — post-tournament story card: champions, the
-                money, the aces, and where to go next. Leads the page once
-                wrap mode flips; the live-day surfaces below all retire. */}
+            {wrapMode && (
+              <section className="bg-gradient-to-br from-[#1c1408] to-[#151515] border border-[#fbbf24]/40 rounded-3xl p-4 sm:p-6 md:p-8 space-y-4">
+                <div>
+                  <p className="text-xs font-bold text-[#fbbf24] uppercase tracking-widest">Save the date · 6th annual</p>
+                  <h2 className="text-3xl md:text-4xl font-black text-white mt-1">July 10–11, 2027</h2>
+                  <p className="text-sm text-zinc-300 mt-1">Dunlap High School tennis courts · In memory of Arian Rahbar</p>
+                </div>
+                <NotifyMeBox source="wrap-hero" />
+                <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-[#fbbf24]">
+                  <a className="hover:underline" href="#brackets">2026 Results →</a>
+                  <a className="hover:underline" href="#scholarship">Scholarship →</a>
+                </div>
+              </section>
+            )}
+
             {wrapMode && (
               <div className="bg-gradient-to-br from-[#1c1408] to-[#151515] border border-[#fbbf24]/40 rounded-3xl p-6 md:p-8 shadow-2xl shadow-black">
                 <div className="flex items-center gap-2.5 mb-1">
@@ -1904,7 +1892,7 @@ export default function App() {
                   <h2 className="text-lg md:text-xl font-black text-white uppercase tracking-wider">That&rsquo;s a wrap on Aces for Arian 2026 <span aria-hidden="true">🎾</span></h2>
                 </div>
                 <p className="text-sm text-zinc-400 leading-relaxed max-w-3xl mb-5">
-                  Two days, two draws — thank you to every player, volunteer, and supporter for such a fun community that showed up for Arian! Keep the scholarship growing below.
+                  Thank you to every player, volunteer and supporter who came together for Arian at Dunlap on July 11–12.
                 </p>
                 <div className="rounded-2xl overflow-hidden border border-zinc-800 mb-5">
                   <img src="/wrap-2026.jpg"
@@ -1927,13 +1915,13 @@ export default function App() {
                 </a>
 
                 {/* 2 — Ace Pledge: the one ask of the week. */}
-                {acesLive && aces > 0 && (
+                {aces > 0 && (
                   <div className="bg-[#111] border border-[#fbbf24]/25 rounded-2xl p-4 mb-3">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                       <div className="flex-1">
                         <div className="text-[10px] font-black uppercase tracking-widest text-[#fbbf24] mb-1">Join the Ace Pledge</div>
                         <p className="text-sm text-zinc-300 leading-relaxed">
-                          <strong className="text-white">{aces} aces</strong> this weekend — pledge <strong className="text-white">$1 per ace</strong> straight to Arian&rsquo;s scholarship.
+                          <strong className="text-white">{aces} aces</strong> in 2026 — pledge <strong className="text-white">$1 per ace</strong> straight to Arian&rsquo;s scholarship.
                           {pledgers > 0 && <> <span className="text-zinc-500">· {pledgers} in, ${(pledgers * aces).toLocaleString()} so far</span></>}
                         </p>
                       </div>
@@ -1945,15 +1933,13 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 3 — The money, quiet strip (concise; no box-in-box) */}
+                {/* 2026 recipients */}
                 <div className="px-1 py-2 mb-3">
-                  <span className="text-lg font-black text-white leading-tight">${calculatedFunding.toLocaleString()} raised</span>
-                  {aces > 0 && pledgers > 0 && <span className="text-sm font-bold text-[#fbbf24]"> + ${(pledgers * aces).toLocaleString()} pledged</span>}
                   <span className="block text-xs text-zinc-400 mt-0.5">2026 scholars: <strong className="text-zinc-200">Noelle Daccache</strong> &amp; <strong className="text-zinc-200">Anton Dahlin</strong></span>
                 </div>
 
                 {/* 4 — Champions, slimmed to two rows */}
-                <div className="bg-[#111] border border-[#fbbf24]/20 rounded-2xl px-4 py-3 mb-5 space-y-1.5">
+                <div className="bg-[#111] border border-[#fbbf24]/20 rounded-2xl px-4 py-3 space-y-1.5">
                   <div className="text-xs leading-relaxed">
                     <Trophy className="w-3.5 h-3.5 text-[#fbbf24] inline -mt-0.5 mr-1.5" />
                     <span className="text-[9px] font-black uppercase tracking-widest text-zinc-500 mr-1.5">Singles</span>
@@ -1966,27 +1952,6 @@ export default function App() {
                     <span className="font-black text-white">{champions.Doubles || 'See results'}</span>
                     {runnersUp.Doubles && <span className="text-zinc-500"> def. {runnersUp.Doubles}</span>}
                   </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => { setActiveTab('draws'); window.scrollTo({ top: 0 }); }}
-                    className="min-h-11 px-5 bg-[#fbbf24] hover:bg-amber-400 text-black font-black text-xs uppercase tracking-wider rounded-xl transition-colors">
-                    Final draws &amp; results
-                  </button>
-                  <a href={DONATE_URL} target="_blank" rel="noopener noreferrer"
-                    className="min-h-11 px-5 inline-flex items-center bg-[#111] border border-zinc-800 hover:border-[#fbbf24]/40 text-zinc-300 hover:text-white font-black text-xs uppercase tracking-wider rounded-xl transition-colors">
-                    Donate
-                  </a>
-                </div>
-                <div className="mt-5 pt-5 border-t border-zinc-800/60">
-                  {/* Second weekend of July 2027 (Saturdays fall 3/10/17/24) */}
-                  <p className="text-sm text-zinc-300 mb-2">
-                    <Calendar className="w-3.5 h-3.5 text-[#fbbf24] inline -mt-0.5 mr-1.5" />
-                    <span className="font-black text-white uppercase tracking-wide">Save the date</span>
-                    <span className="text-zinc-400"> — the 6th Annual is </span>
-                    <strong className="text-[#fbbf24]">July 10–11, 2027</strong>
-                  </p>
-                  <p className="text-xs text-zinc-500 mb-2">Get the registration link the moment it opens:</p>
-                  <NotifyMeBox source="wrap-hero" />
                 </div>
               </div>
             )}
@@ -2032,7 +1997,7 @@ export default function App() {
 
             {/* Live-day strip — routes everyone to the court board the moment
                 ops posts the first match. Hidden all draw week. */}
-            {liveDay && !wrapMode && (
+            {liveDay && (
               <button onClick={() => { setActiveTab('draws'); window.scrollTo({ top: 0 }); }}
                 className="w-full flex items-center justify-between gap-3 bg-gradient-to-r from-[#1c1408] to-[#151515] border border-[#fbbf24]/40 hover:border-[#fbbf24] rounded-2xl px-5 py-4 transition-colors group text-left">
                 <span className="flex items-center gap-3 min-w-0">
@@ -2048,9 +2013,9 @@ export default function App() {
 
             {/* Announcements feed — event week's most time-critical content, so
                 it leads the page (above the hero); hidden when empty. */}
-            <AnnouncementsFeed items={announcements} now={now} />
+            {!wrapMode && <AnnouncementsFeed items={announcements} now={now} />}
 
-            {/* Hero Section — twin slideshows flanking the register blurb + flyer */}
+            {!wrapMode && <>
             <div className="bg-[#111111] border border-zinc-800 rounded-3xl p-4 md:p-8 flex flex-wrap md:flex-nowrap items-stretch gap-4 md:gap-8 relative overflow-hidden shadow-2xl shadow-black">
               <div className="absolute inset-0 opacity-10 pointer-events-none">
                 <div className="w-full h-full border border-zinc-700 absolute top-1 left-1 right-1 bottom-1"></div>
@@ -2123,6 +2088,7 @@ export default function App() {
               <HeroCanvas images={heroRight} className="relative z-10 order-3 md:order-3 w-[calc(50%-0.625rem)] md:w-72 md:aspect-auto md:self-stretch" />
             </div>
             <p className="text-center text-[10px] text-zinc-600 italic">Photos by Noah L. &amp; Aashu V.</p>
+            </>}
 
             {/* Player checklist — the "what do I do now?" card for a player
                 scanning on a phone the week of the tournament. Pure pre-event
@@ -2320,7 +2286,7 @@ export default function App() {
         {/* ==========================================
             TAB: DRAWS & BRACKETS
             ========================================== */}
-        {activeTab === 'draws' && (() => {
+        {(activeTab === 'draws' || activeTab === '2026') && (() => {
           // Phase-aware ordering (liveDay, defined with the board consts
           // (dTeams/dPIns/dEastNames/publicEvents/clockByEvent live at
           // component scope — shared with the schedule projection.)
@@ -2335,7 +2301,7 @@ export default function App() {
                 <h2 className="text-xl font-black text-white uppercase tracking-wider">{wrapMode ? '2026 Final Draws' : 'Tournament Draws'}</h2>
                 {anyDrawsPublic && (
                   <div className="flex gap-2 overflow-x-auto no-scrollbar">
-                    {[['doubles', 'Saturday Doubles', DRAWS_PUBLIC.Doubles], ['singles', 'Sunday Singles', DRAWS_PUBLIC.Singles]].map(([id, label, pub]) => pub ? (
+                    {[['doubles', 'Saturday Doubles', drawsPublic.Doubles], ['singles', 'Sunday Singles', drawsPublic.Singles]].map(([id, label, pub]) => pub ? (
                       <button key={id} onClick={() => setBracketEvent(id)} className={`whitespace-nowrap px-4 py-2 text-[11px] font-black uppercase tracking-wider rounded-xl transition ${bracketEvent === id ? 'bg-[#fbbf24] text-black shadow-lg shadow-amber-500/10' : 'bg-[#111] text-zinc-400 border border-zinc-800 hover:bg-zinc-900'}`}>{label}</button>
                     ) : (
                       <span key={id} className="whitespace-nowrap px-4 py-2 text-[11px] font-black uppercase tracking-wider rounded-xl bg-[#111] text-zinc-600 border border-zinc-800/60 cursor-default select-none">{label} <span className="normal-case tracking-normal font-semibold text-zinc-500">· posts Sat</span></span>
@@ -2355,7 +2321,7 @@ export default function App() {
                   Lines fill from the engineRowsFor num-join (NUMBERING
                   CONTRACT: East 1-15, West 16-22, North 23-25, South 26-28,
                   play-ins 29+). Legend rides BELOW the sheet. */}
-              {DRAWS_PUBLIC.Doubles && bracketEvent === 'doubles' && (
+              {drawsPublic.Doubles && bracketEvent === 'doubles' && (
                 <>
                   {!wrapMode && <div className="bg-[#111] border border-zinc-800/70 rounded-2xl px-4 py-3 mb-4">
                     <Disclosure summary={<span className="flex items-center gap-2"><Info className="w-4 h-4 text-[#fbbf24] shrink-0" /> How to read this draw</span>}>
@@ -2396,7 +2362,7 @@ export default function App() {
                   Lines fill from the engineRowsFor num-join (NUMBERING
                   CONTRACT: winners rounds start [1,25,41,53,59], comeback
                   [17,33,45,49,55,57,60,61], GF 62, reset 63). */}
-              {DRAWS_PUBLIC.Singles && bracketEvent === 'singles' && (
+              {drawsPublic.Singles && bracketEvent === 'singles' && (
                 <>
                   {!wrapMode && <div className="bg-[#111] border border-zinc-800/70 rounded-2xl px-4 py-3 mb-4">
                     <Disclosure summary={<span className="flex items-center gap-2"><Info className="w-4 h-4 text-[#fbbf24] shrink-0" /> How to read this draw</span>}>
@@ -2410,10 +2376,10 @@ export default function App() {
                     highlight={drawHighlight}
                     nextNum={nextMatch && nextMatch.event === 'Singles' ? nextMatch.num : null}
                     showByes={showByes}
-                    wrapDecided={wrapMode && singlesEndedAtWF}
+                    wrapDecided={wrapMode}
                   />
                   <p className="text-[11px] text-zinc-500 leading-relaxed max-w-3xl mt-3">
-                    {wrapMode && singlesEndedAtWF
+                    {wrapMode
                       ? <><strong className="text-zinc-300">How the day ended:</strong> the title was decided at <strong className="text-zinc-300">M59 — the Grand Final</strong> ({champions.Singles} d. {runnersUp.Singles}). The semifinalists opted out of the comeback crossover and no 3rd-place match was played, so <strong className="text-zinc-300">M60 stood as the backdraw final</strong>, deciding 5th–6th; the M61–M63 bracket lines were not played.</>
                       : <>Double elimination — every player has a two-match cushion. Lose in the Winners bracket and you drop into the Comeback bracket with a live path back to the Grand Final; the Winners champ must be beaten twice (the M63 reset) to lose the title.</>}
                   </p>
@@ -2582,9 +2548,9 @@ export default function App() {
                     return rank(a.status) - rank(b.status) || (wrapMode ? playPos(b) - playPos(a) : playPos(a) - playPos(b));
                   }).map((m, i) => {
                     // 2026 wrap record: M59 stood as the Grand Final and M60 as
-                    // the backdraw final (5th–6th) — see singlesEndedAtWF.
-                    const roundLabel = wrapMode && singlesEndedAtWF && m.event === 'Singles' && Number(m.num) === 59 ? 'Grand Final'
-                      : wrapMode && singlesEndedAtWF && m.event === 'Singles' && Number(m.num) === 60 ? 'Backdraw Final · 5th/6th'
+                    // the backdraw final (5th–6th).
+                    const roundLabel = wrapMode && m.event === 'Singles' && Number(m.num) === 59 ? 'Grand Final'
+                      : wrapMode && m.event === 'Singles' && Number(m.num) === 60 ? 'Backdraw Final · 5th/6th'
                       : m.round && `Rd ${m.round}`;
                     const meta = [m.event, roundLabel, m.num && `M${m.num}`, m.court && `Court ${m.court}`].filter(Boolean).join(' · ');
                     const badge = {
@@ -2623,13 +2589,13 @@ export default function App() {
           // Arian's scholarship (wrap mode: the public Ace Pledge multiplies
           // it — each joiner Venmos $1/ace). Hidden until the admin's first
           // +1 (see mapAces in lib/sheet.js).
-          const aceTracker = acesLive && aces > 0 && (
+          const aceTracker = aces > 0 && (
               <div className="bg-[#151515] border border-zinc-800 rounded-3xl p-6 md:p-8">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-5 md:gap-8">
                   <div className="flex items-center gap-4 shrink-0">
                     <TennisBallIcon className="w-14 h-14 md:w-16 md:h-16 shrink-0" />
                     <div>
-                      <div className="text-[10px] font-black uppercase tracking-widest text-[#fbbf24] mb-1">Live Ace Tracker</div>
+                      <div className="text-[10px] font-black uppercase tracking-widest text-[#fbbf24] mb-1">{wrapMode ? '2026 Ace Count' : 'Live Ace Tracker'}</div>
                       <div className="flex items-baseline gap-2">
                         <span className="text-4xl md:text-5xl font-black text-white tabular-nums">{aces}</span>
                         <span className="text-sm text-zinc-400 uppercase tracking-wider font-bold">{aces === 1 ? 'Ace' : 'Aces'}</span>
@@ -2672,6 +2638,17 @@ export default function App() {
           return (
             <div className="space-y-6 animate-fade-in">
               {!wrapMode && tracker}
+              {wrapMode && (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-lg font-black text-white">2026 Archive · July 11–12</h2>
+                    <a href="#2026-rules" className="text-sm text-[#fbbf24] font-bold hover:underline">2026 rules &amp; schedule →</a>
+                  </div>
+                  <Disclosure summary="July 2026 announcements">
+                    <AnnouncementsFeed items={archive.announcements} now={now} />
+                  </Disclosure>
+                </section>
+              )}
               {drawsTop}
               {liveBoards}
               {wrapMode && tracker}
@@ -2724,8 +2701,15 @@ export default function App() {
         {/* ==========================================
             TAB: FORMAT & RULES
             ========================================== */}
-        {activeTab === 'rules' && (
+        {(activeTab === 'rules' || activeTab === '2026-rules') && (
           <div className="space-y-6 animate-fade-in">
+            {wrapMode && (
+              <div>
+                <a href="#2026" className="text-sm text-[#fbbf24] hover:underline">← 2026 Results</a>
+                <h2 className="text-xl font-black text-white mt-2">2026 Archive · Rules &amp; schedule</h2>
+                <p className="text-sm text-zinc-400">These rules applied July 11–12, 2026. The 2027 format and schedule have yet to be announced.</p>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="bg-[#151515] border border-zinc-800 p-6 md:p-8 rounded-3xl">
                 <div className="w-12 h-12 rounded-xl bg-[#fbbf24]/10 text-[#fbbf24] flex items-center justify-center mb-6">
@@ -2739,8 +2723,8 @@ export default function App() {
                   <li><strong className="text-zinc-200">Ad vs no-ad:</strong> <strong className="text-zinc-200">no-ad</strong> through the Round of 16, then <strong className="text-[#fbbf24]">ad</strong> from the Quarterfinals on. Each match on the draw is tagged <span className="font-mono text-zinc-300">AD</span> / <span className="font-mono text-zinc-300">NO-AD</span>.</li>
                   <li><strong className="text-zinc-200">Prizes:</strong> awarded to the winning team.</li>
                 </ul>
-                {DRAWS_PUBLIC.Doubles && (
-                  <button onClick={() => { setBracketEvent('doubles'); setActiveTab('draws'); window.scrollTo({ top: 0 }); }}
+                {drawsPublic.Doubles && (
+                  <button onClick={() => { setBracketEvent('doubles'); setActiveTab(wrapMode ? '2026' : 'draws'); window.scrollTo({ top: 0 }); }}
                     className="mt-5 text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-[#fbbf24] transition-colors">
                     See the doubles bracket →
                   </button>
@@ -2759,8 +2743,8 @@ export default function App() {
                   <li><strong className="text-zinc-200">On the draw:</strong> every match is tagged <span className="font-mono text-zinc-300">1 SET</span> / <span className="font-mono text-zinc-300">BO3 F4</span> so you always know the format before you step on.</li>
                   <li><strong className="text-zinc-200">Awards:</strong> given to the champion.</li>
                 </ul>
-                {DRAWS_PUBLIC.Singles && (
-                  <button onClick={() => { setBracketEvent('singles'); setActiveTab('draws'); window.scrollTo({ top: 0 }); }}
+                {drawsPublic.Singles && (
+                  <button onClick={() => { setBracketEvent('singles'); setActiveTab(wrapMode ? '2026' : 'draws'); window.scrollTo({ top: 0 }); }}
                     className="mt-5 text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-[#fbbf24] transition-colors">
                     See the singles bracket →
                   </button>
@@ -2798,7 +2782,7 @@ export default function App() {
                 Quiet tier: reference timetable, not a boxed card. */}
             <section className="border-t border-zinc-800/40 pt-6 px-1">
               <h3 className="text-xs font-bold text-zinc-400 tracking-wide mb-1">Day-of schedule</h3>
-              <p className="text-xs text-zinc-500 mb-6">Tentative — doubles rounds run about an hour and start on the hour; singles (double-elimination) runs longer. Exact times post live with the draw on the <button onClick={() => { setActiveTab('draws'); window.scrollTo({ top: 0 }); }} className="text-[#fbbf24]/90 hover:text-[#fbbf24] font-semibold underline">Brackets tab</button>.</p>
+              <p className="text-xs text-zinc-500 mb-6">Tentative — doubles rounds run about an hour and start on the hour; singles (double-elimination) runs longer. Exact times post live with the draw on the <button onClick={() => { setActiveTab(wrapMode ? '2026' : 'draws'); window.scrollTo({ top: 0 }); }} className="text-[#fbbf24]/90 hover:text-[#fbbf24] font-semibold underline">Brackets tab</button>.</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
                   <div className="text-xs font-black uppercase tracking-widest text-[#fbbf24] mb-3">Saturday · Doubles</div>
@@ -2852,8 +2836,8 @@ export default function App() {
           <div className="space-y-6 animate-fade-in">
             <div className="bg-[#151515] border border-zinc-800 p-6 md:p-8 rounded-3xl flex flex-col md:flex-row justify-between items-center gap-4">
               <div className="text-center md:text-left">
-                <h2 className="text-xl font-black text-white uppercase tracking-wider">2026 Gear Locker</h2>
-                <p className="text-xs text-zinc-400 mt-1">Your tournament tee is included with entry. Order extra gear below to back the scholarship — you keep the gear as a thank-you, and every dollar over cost goes straight to the fund. Paid via Venmo.</p>
+                <h2 className="text-xl font-black text-white uppercase tracking-wider">Gear Locker</h2>
+                <p className="text-xs text-zinc-400 mt-1">{MERCH_PICKUP || 'Orders are paused until we confirm pickup details. Please hold off on sending payment for gear.'}</p>
               </div>
               {/* Rotating product loop — the second flex child that balances
                   justify-between (the header used to pin left with an empty
@@ -2861,6 +2845,7 @@ export default function App() {
               <MerchMarquee className="w-24 h-24 sm:w-28 sm:h-28" />
             </div>
 
+            {MERCH_PICKUP && <>
             {/* Player tee — included with entry, spares for sale */}
             <div className="bg-[#151515] border border-zinc-800 rounded-3xl p-6 flex flex-col sm:flex-row items-center gap-5">
               <div className="bg-white rounded-2xl w-20 h-20 sm:w-24 sm:h-24 shrink-0 overflow-hidden border border-zinc-900 shadow-inner">
@@ -2871,8 +2856,8 @@ export default function App() {
                   <h3 className="text-base font-bold text-white">Player Tee</h3>
                   <span className="text-[9px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-full px-2 py-0.5">Included with entry</span>
                 </div>
-                <p className="text-xs text-zinc-500">Vegas Gold, in the size you picked at registration — pick it up day-of at the gear locker.</p>
-                <p className="text-[11px] text-zinc-500 mt-2">Want a spare, or not playing? Extra tees are <span className="text-[#fbbf24] font-bold">${TEE_PRICE}</span> while they last — put your size (S/M/L/XL) in the Venmo note.</p>
+                <p className="text-xs text-zinc-500">Vegas Gold tournament tee.</p>
+                <p className="text-[11px] text-zinc-500 mt-2">Want a spare, or not playing? Extra tees are <span className="text-[#fbbf24] font-bold">${TEE_PRICE}</span> while they last.</p>
               </div>
               <button onClick={() => setOrderItem({ key: 'tee', label: 'Player Tee', price: TEE_PRICE })}
                 className="shrink-0 inline-flex items-center justify-center gap-2 border border-[#fbbf24]/40 hover:border-[#fbbf24] text-[#fbbf24] font-black text-xs uppercase tracking-wider px-5 py-3 rounded-xl transition-colors">
@@ -2929,7 +2914,7 @@ export default function App() {
             {/* Order modal — capture details + notify the organizers, then Venmo */}
             {orderItem && <MerchOrderModal item={orderItem} onClose={() => setOrderItem(null)} />}
 
-            <p className="text-[10px] text-zinc-600 text-center">Every order is a donation to the scholarship — pay via Venmo {VENMO_HANDLE}, and pick up your gear at the locker once it clears.</p>
+            </>}
           </div>
         )}
 
@@ -2966,7 +2951,7 @@ export default function App() {
                   Arian's positivity radiates on and off the court. Graduating from DHS with a nearly perfect GPA, he took his talents to study Computer Science at <strong className="text-zinc-200">USC</strong> in Los Angeles. His diligence earned him an upcoming summer internship at <strong className="text-zinc-200">Facebook</strong> following his Junior year.
                 </p>
                 <p className="text-zinc-400 text-sm leading-relaxed md:text-base">
-                  Arian tragically lost his life in December 2021 as a pedestrian victim to senseless street racing in LA. Let us come together for the 5th Annual Aces for Arian — our 7th straight summer of this tournament as a Dunlap community — to enjoy some summer tennis as Arian would, playing to his heart's content on the court. After all, Arian was one of the first champions back in 2020, when this tournament was the Eagle Classic!
+                  Arian tragically lost his life in December 2021 as a pedestrian victim to senseless street racing in LA. Each summer, the Dunlap community gathers to play tennis in his memory. After all, Arian was one of the first champions back in 2020, when this tournament was the Eagle Classic!
                 </p>
                 <p className="text-xs text-zinc-500 leading-relaxed">
                   <a href="https://www.pjstar.com/story/news/2021/12/13/arian-rahbar-dunlop-illinois-killed-in-los-angeles/6491771001/" target="_blank" rel="noopener noreferrer" className="text-[#fbbf24]/80 hover:text-[#fbbf24] underline underline-offset-2 transition-colors">
@@ -3006,8 +2991,7 @@ export default function App() {
               <div className="w-12 h-1 bg-[#fbbf24] rounded-full mb-3"></div>
               <p className="text-sm text-zinc-400 mb-5 max-w-2xl leading-relaxed">Champions from every year — the Eagle Classic era to today.</p>
               <div className="space-y-5">
-                <HallOfFame champs2026={wrapMode ? champions : null} runners2026={wrapMode ? runnersUp : null}
-                  onSeeDraws={() => { setActiveTab('draws'); window.scrollTo({ top: 0 }); }} />
+                <HallOfFame onSeeDraws={() => { setActiveTab('2026'); window.scrollTo({ top: 0 }); }} />
               </div>
             </section>
 
@@ -3052,11 +3036,13 @@ export default function App() {
             <div className="bg-gradient-to-br from-[#1c1408] to-[#151515] border border-[#fbbf24]/30 rounded-3xl p-6 md:p-8">
               <div className="flex items-end justify-between gap-4 flex-wrap mb-3">
                 <div>
-                  <div className="text-[10px] text-[#fbbf24] font-black uppercase tracking-widest mb-1">This year's fund</div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-3xl md:text-4xl font-black text-white">${calculatedFunding}</span>
-                    <span className="text-sm text-zinc-400">raised of ${scholarshipGoal} goal</span>
-                  </div>
+                  <div className="text-[10px] text-[#fbbf24] font-black uppercase tracking-widest mb-1">Scholarship fund</div>
+                  {fundReady ? (
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-3xl md:text-4xl font-black text-white">${calculatedFunding}</span>
+                      <span className="text-sm text-zinc-400">raised of ${scholarshipGoal} goal</span>
+                    </div>
+                  ) : <span role="status" className="text-sm text-zinc-300">{fundStatus}</span>}
                 </div>
                 <a href={DONATE_URL} target="_blank" rel="noopener noreferrer"
                   className="shrink-0 inline-flex items-center gap-2 bg-[#fbbf24] hover:bg-amber-400 text-black font-black text-sm uppercase tracking-wider px-6 py-3.5 rounded-xl transition-colors shadow-lg shadow-amber-500/10">
@@ -3064,9 +3050,9 @@ export default function App() {
                   <span>Donate</span>
                 </a>
               </div>
-              <div className="h-2.5 bg-black/50 rounded-full overflow-hidden">
+              {fundReady && <div className="h-2.5 bg-black/50 rounded-full overflow-hidden">
                 <div className="h-full bg-[#fbbf24] rounded-full transition-all" style={{ width: `${percentageGoal}%` }}></div>
-              </div>
+              </div>}
               <p className="text-xs text-zinc-400 mt-3 leading-relaxed">
                 <strong className="text-zinc-200">100% of every $40 entry and every donation</strong> goes to the Arian Rahbar Memorial Scholarship — no overhead. Donations run through Venmo <span className="text-zinc-300 font-semibold">@acesforarian</span>.
               </p>
@@ -3117,7 +3103,7 @@ export default function App() {
             {/* Ace Pledge — the donate-adjacent ask, on the tab where
                 cause-minded visitors already are. Wrap-gated; hidden until
                 the Aces tab carries the real weekend count. */}
-            {wrapMode && acesLive && aces > 0 && (
+            {wrapMode && aces > 0 && (
               <div className="bg-gradient-to-br from-[#1c1408] to-[#151515] border border-[#fbbf24]/30 rounded-3xl p-6 md:p-8">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <div className="flex-1">
@@ -3126,7 +3112,7 @@ export default function App() {
                       <h3 className="text-sm font-black text-white uppercase tracking-wider">Join the Ace Pledge</h3>
                     </div>
                     <p className="text-sm text-zinc-300 leading-relaxed">
-                      <strong className="text-white">{aces} aces</strong> this weekend — pledge <strong className="text-white">$1 per ace</strong> straight into this fund <span className="text-zinc-500">(Venmo note: &ldquo;Ace Pledge&rdquo;)</span>.
+                      <strong className="text-white">{aces} aces</strong> in 2026 — pledge <strong className="text-white">$1 per ace</strong> straight into this fund <span className="text-zinc-500">(Venmo note: &ldquo;Ace Pledge&rdquo;)</span>.
                       {pledgers > 0 && <> <span className="text-zinc-400">{pledgers} {pledgers === 1 ? 'person has' : 'people have'} joined — <strong className="text-zinc-200">${(pledgers * aces).toLocaleString()}</strong> pledged from aces so far.</span></>}
                     </p>
                   </div>
@@ -3192,14 +3178,15 @@ export default function App() {
 
       </main>
 
-      {/* Universal email capture — renders under every tab, above the footer */}
-      <section className="max-w-7xl w-full mx-auto px-4 pb-10 sm:px-6 lg:px-8">
-        <NotifyMeBox source="footer" />
-      </section>
+      {!(activeTab === 'home' && wrapMode) && (
+        <section className="max-w-7xl w-full mx-auto px-4 pb-10 sm:px-6 lg:px-8">
+          <NotifyMeBox source="footer" />
+        </section>
+      )}
 
       {/* --- FOOTER --- */}
       <footer className="bg-black py-10 text-center text-xs text-zinc-600 border-t border-zinc-900 mt-auto">
-        <p className="uppercase tracking-widest font-bold mb-2">Aces for Arian 2026</p>
+        <p className="uppercase tracking-widest font-bold mb-2">Aces for Arian</p>
         <p>Built for DHS '19 & The Dunlap Tennis Community.</p>
       </footer>
     </div>

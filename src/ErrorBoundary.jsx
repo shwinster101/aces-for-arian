@@ -1,10 +1,8 @@
 import { Component } from 'react';
 
-// Last line of defense: a render exception anywhere below this boundary shows a
-// recoverable card instead of a blank/black screen. Inline styles only, so it
-// renders even if Tailwind/CSS never loaded. The "reset" escape hatch clears
-// this device's local app state (a4a-* keys) — the roster reloads from the
-// sheet; only an unsynced local bracket is lost. Used on BOTH entry points.
+import { OPS_STORAGE_KEY } from './lib/schedule';
+
+// A public page error must never erase the desk or another season.
 export default class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
@@ -21,7 +19,8 @@ export default class ErrorBoundary extends Component {
 
   reset() {
     try {
-      Object.keys(localStorage).filter((k) => k.startsWith('a4a-')).forEach((k) => localStorage.removeItem(k));
+      if (this.props.admin) localStorage.removeItem(OPS_STORAGE_KEY);
+      else localStorage.removeItem('a4a-follow');
     } catch { /* private mode — nothing to clear */ }
     location.reload();
   }
@@ -37,7 +36,9 @@ export default class ErrorBoundary extends Component {
           <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#fbbf24' }}>Something went wrong</div>
           <h1 style={{ fontSize: 20, fontWeight: 800, margin: '8px 0 12px' }}>The page hit an error and stopped rendering</h1>
           <p style={{ fontSize: 14, color: '#a1a1aa', lineHeight: 1.6, margin: 0 }}>
-            Your data on the Google Sheet is safe. Try <strong style={{ color: '#e4e4e7' }}>Reload</strong> first. If it keeps crashing, <strong style={{ color: '#e4e4e7' }}>reset this device</strong> — the roster reloads from the sheet; only a locally-generated bracket that was never synced is cleared.
+            Try reloading first. {this.props.admin
+              ? 'Reset clears this season’s local desk data, including unsynced payments, cash records and draws. It leaves the Sheet unchanged.'
+              : 'Reset clears your saved team selection.'}
           </p>
           <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
             <button onClick={() => location.reload()} style={{ ...btn, background: '#fbbf24', color: '#000', borderColor: '#fbbf24' }}>Reload page</button>

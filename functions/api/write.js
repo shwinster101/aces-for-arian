@@ -1,3 +1,5 @@
+import { MERCH_PICKUP } from '../../src/lib/merch.js';
+
 // Write adapter: the browser POSTs here (same-origin) instead of straight to
 // the Apps Script exec URL. Why: Apps Script POST responses are unreadable
 // from a browser (no CORS), so direct writes were fire-and-forget — "sent"
@@ -84,6 +86,7 @@ export async function onRequestPost({ request, env }) {
   if (body.v !== 1) return json(400, { ok: false, error: "bad-version" });
 
   const type = body.type;
+  if (type === "merch-order" && !MERCH_PICKUP) return json(400, { ok: false, error: "merch-paused" });
   const check = TYPES[type];
   if (!check) return json(400, { ok: false, error: "bad-type" });
   if (!check(body.payload)) return json(400, { ok: false, error: "bad-payload" });
@@ -110,7 +113,14 @@ export async function onRequestPost({ request, env }) {
       console.error(`write ${type}: upstream HTTP ${upstream.status}`);
       return json(502, { ok: false, error: `upstream-${upstream.status}` });
     }
-    const result = upstreamResult(await upstream.text());
+    const text = await upstream.text();
+    // Older deployments return generic "ok" even for an unrecognized write.
+    if (type === "merch-order") {
+      return text.trim() === `order:${body.payload.id}`
+        ? json(200, { ok: true, orderId: body.payload.id })
+        : json(502, { ok: false, error: "order-unconfirmed" });
+    }
+    const result = upstreamResult(text);
     if (!result.ok) {
       // Body excerpt only — never the token (it isn't in the response anyway).
       console.error(`write ${type}: ${result.error}`);

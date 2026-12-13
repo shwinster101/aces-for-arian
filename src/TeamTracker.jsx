@@ -52,7 +52,7 @@ export default function TeamTracker({ wrap = false, seeds, matches, events, labe
   // scrolls to. Priority: on court now → next posted → the projected next round
   // once you've won (not yet posted) → your first match before anything posts.
   const nextNum = (() => {
-    if (!active || !tl) return null;
+    if (wrap || !active || !tl) return null;
     if (tl.live) return Number(tl.live.num);
     if (tl.upcoming[0]) return Number(tl.upcoming[0].num);
     const decided = (tl.next || []).find((b) => b.decided && !b.terminal && b.num != null);
@@ -136,7 +136,7 @@ export default function TeamTracker({ wrap = false, seeds, matches, events, labe
             </div>
           ))}
 
-          {tl.next.map((b) => (
+          {!wrap && tl.next.map((b) => (
             <div key={`n${b.kind}${b.num || 't'}`} className="flex items-center gap-3 bg-[#1c1408] border border-[#fbbf24]/20 rounded-lg px-3 py-2">
               <span className={`shrink-0 text-[9px] font-black uppercase tracking-wider rounded px-1.5 py-0.5 border ${b.kind === 'win' ? 'text-[#fbbf24] border-[#fbbf24]/40' : 'text-zinc-400 border-zinc-700'}`}>
                 {b.decided ? 'Next' : b.kind === 'win' ? 'Win →' : 'Lose →'}
@@ -154,7 +154,7 @@ export default function TeamTracker({ wrap = false, seeds, matches, events, labe
 
           {/* Nothing posted yet — still give them their FIRST match straight
               off the seed placement + the 9-court schedule projection. */}
-          {!tl.mine.length && (() => {
+          {!wrap && !tl.mine.length && (() => {
             const seedRow = (seeds || []).find(s => s.type === active.event && labelFor(s.name).toLowerCase() === active.label.toLowerCase());
             const fieldCount = (seeds || []).filter(s => s.type === active.event).length;
             const fm = seedRow ? firstMatchFor(active.event, pInsFor(active.event), seedRow.rank, fieldCount) : null;

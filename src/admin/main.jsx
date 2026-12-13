@@ -6,7 +6,7 @@ import ErrorBoundary from '../ErrorBoundary.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <ErrorBoundary>
+    <ErrorBoundary admin>
       <AdminApp />
     </ErrorBoundary>
   </StrictMode>,

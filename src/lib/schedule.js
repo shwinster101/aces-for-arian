@@ -46,6 +46,11 @@ export const EVENT_START = {
                                   // so the overnight/early-AM rain dries off
                                   // the courts — owner call 2026-07-10)
 };
+// The desk follows the scheduled tournament, never the device's calendar year.
+// Keep the original key for existing 2026 devices and their offline cash records.
+export const OPS_SEASON = EVENT_START.Singles.slice(0, 4);
+export const OPS_STORAGE_KEY = OPS_SEASON === '2026' ? 'a4a-ops-v1' : `a4a-ops-v1-${OPS_SEASON}`;
+
 export function dayStartMs(event) {
   return new Date(/doub/i.test(event || '') ? EVENT_START.Doubles : EVENT_START.Singles).getTime();
 }

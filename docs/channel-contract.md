@@ -15,7 +15,7 @@ when a flow changes.*
 | **Urgent day-of alerts** | `Announcements` tab → site-wide banner | Canonical broadcast surface | Coordinator SMS/calls are the *personal* push channel; they deep-link here, never restate mutable schedules. |
 | **Donation accounting** | Venmo (transactions) + the staff-set `Config.raised` number | Publishes the meter | See "money math" below. |
 | **Scholarship applications** | Google Doc (prompt) + email/transcript submission, reviewed off-site | Publishes eligibility, prompt, criteria, recipients | Owner TODO each spring: publish the application window + submission path when it opens. |
-| **Merch orders** | `MerchOrders` tab + email per order (after the Apps Script redeploy) | Captures the order, hands off to Venmo | Buyer name/contact is PII: `MerchOrders` is excluded from every public read allowlist. |
+| **Merch orders** | `MerchOrders` tab + email per order (after the Apps Script redeploy) | Paused pending pickup details. Payment requires a receipt matching the order ID. | Buyer name/contact is PII: `MerchOrders` is excluded from every public read allowlist. |
 | **Code & version history** | Git (`main` = deployed) | Both HTML entries carry `<meta name="build-sha">` = the deploying commit; `check-deploy` asserts live == expected | Apps Script deploys are manual ("New version") and can lag the repo — the workflow's probes detect the lag. |
 
 **In one sentence:** the **site is the canonical public record and the live
@@ -49,5 +49,12 @@ tournament will fund the class announced in spring 2027.
 | **Pre-event** | default | Register hero, roster momentum, checklist |
 | **Event window** | Fri before → Sun of the tournament | Game Day card |
 | **Live** | first match posted (`boardLive`) | Court board, queue, live scores lead |
-| **Wrap / Results** | ~midnight after singles day, or `Config` `wrap` override | Thanks, champions, permanent record; registration surfaces retire |
+| **Wrap / Results** | ~midnight after singles day, or `Config` `wrap` override | 2027 save-the-date and one email signup above the 2026 recap |
 | *Scholarship-open (spring)* | *manual today* | *Owner TODO: promote the apply link + window when applications open* |
+
+## December 2026 rollover
+
+- The December 13 public snapshot in `src/2026.json` powers `#2026`, the Hall of Fame and the post-event draws. It preserves 83 rows marked final, 46 abbreviated seed labels, 48 aces and six announcements. M59 decided singles. The scheduled M61 row was never played. Blank scores remain blank. The archive uses `#2026-rules` for the original rules. The scholarship meter still reads Config.
+- Leave operations on 2026 until the desk is ready to change seasons. Export each device’s local data and back up the private Sheet first. The public snapshot cannot recover those records. Prepare the new roster and live feeds separately. Update the Apps Script OPS_SEASON together with EVENT_START in the app. The original 2026 local key and private tab names stay intact. New seasons use year-specific keys and private tabs. The Apps Script needs a separate deployment before switching clients.
+- Orders stay paused in the storefront and edge function while MERCH_PICKUP is empty. Deploy the updated Apps Script with MERCH_ORDERS_OPEN false to pause direct orders too. To reopen, confirm availability and pickup, deploy the receipt handler with orders enabled, then publish pickup instructions in `src/lib/merch.js`. A generic success response or an ambiguous timeout cannot unlock checkout.
+- Run `node --test tests/rollover.test.mjs` for the offseason checks. Replace the pause assertion with an order receipt check when reopening.

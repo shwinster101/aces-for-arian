@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SHEET_WRITE_URL, MATCHES_CSV_URL, ACES_CSV_URL, parseCSV, mapMatches, mapAces } from '../lib/sheet';
 import { postWrite } from '../lib/sheetWrite';
 import { buildDraw, setResult, clearResult, swapUnseeded, renameSlot, bracketMatchRows, toggleWithdrawn } from '../lib/draw';
-import { SCHEDULE_DEFAULTS } from '../lib/schedule';
+import { SCHEDULE_DEFAULTS, OPS_SEASON, OPS_STORAGE_KEY } from '../lib/schedule';
 
 // Multi-device ops sync (check-in/payment/shirt/walk-ups) — must match
 // OPSDESK_TOKEN in apps-script/ops-write-back.js. Same deterrent-only trust
@@ -37,7 +37,6 @@ const MATCH_SYNC_GUARD_MS = 90000;
 // If SHEET_WRITE_URL is configured (see lib/sheet.js), every change is also
 // fire-and-forwarded to that endpoint so it can land back in the spreadsheet —
 // but local storage is always the immediate source of truth for this device.
-const STORAGE_KEY = 'a4a-ops-v1';
 const STORE_VERSION = 1;
 
 const emptyOverlay = () => ({
@@ -107,6 +106,7 @@ const emptyCourtBoard = () => ({
 
 const initialStore = () => ({
   v: STORE_VERSION,
+  season: OPS_SEASON,
   participants: {},                          // name -> overlay fields (see emptyOverlay)
   added: [],                                 // walk-ups: [{ id, name, classYear, events, partner }]
   seeds: { Singles: [], Doubles: [] },       // [{ id, rank, name, notes }]
@@ -168,9 +168,10 @@ function migrateSchedule(sched) {
 
 function load() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(OPS_STORAGE_KEY);
     if (!raw) return initialStore();
     const parsed = JSON.parse(raw);
+    if ((parsed.season ?? '2026') !== OPS_SEASON) return initialStore();
     return {
       ...initialStore(),
       ...parsed,
@@ -223,6 +224,9 @@ let notifyPush = null;
 export function pushToSheet(type, payload, opts) {
   if (!SHEET_WRITE_URL) return Promise.resolve({ ok: false, confirmed: false });
   if (notifyPush) notifyPush({ at: Date.now(), status: 'sent' });
+  if (['opsdesk', 'walkup', 'walkup-delete', 'opsdraw'].includes(type)) {
+    payload = { ...payload, season: OPS_SEASON };
+  }
   return postWrite(type, payload, opts).then(r => {
     if (notifyPush) notifyPush({ at: Date.now(), status: r.confirmed ? 'confirmed' : r.ok ? 'sent' : 'failed' });
     return r;
@@ -250,7 +254,7 @@ export function useOpsStore() {
   };
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch { /* storage full/unavailable */ }
+    try { localStorage.setItem(OPS_STORAGE_KEY, JSON.stringify(store)); } catch { /* storage full/unavailable */ }
   }, [store]);
 
   // Surface the last push's delivery state to the ops header (see notifyPush above).
@@ -803,7 +807,8 @@ export function useOpsStore() {
     try {
       const res = await fetch(`${SHEET_WRITE_URL}?mode=opsdesk&token=${OPSDESK_TOKEN}`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const { desk, walkups, draw, reg } = await res.json();
+      const { season = '2026', desk, walkups, draw, reg } = await res.json();
+      if (season !== OPS_SEASON) throw new Error('Wrong desk season');
       const now = Date.now();
       // Intended payment method straight off the registration form (raw-sheet
       // column, served ONLY through this token-gated ops read — the public
@@ -900,7 +905,7 @@ export function useOpsStore() {
   // edit and blank the public SeedBoardPublic tab — the confirm dialog
   // promises the sheet is unaffected.
   const clearOps = () => {
-    try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(OPS_STORAGE_KEY); } catch { /* ignore */ }
     const fresh = initialStore();
     pushedSeeds.current = fresh.seeds;
     setStore(fresh);

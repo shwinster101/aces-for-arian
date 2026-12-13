@@ -102,6 +102,12 @@ function authorize() {
   return 'authorized';
 }
 
+// Advance with EVENT_START only after archiving the old Sheet and provisioning the new roster.
+var OPS_SEASON = '2026';
+function opsTab_(name) {
+  return OPS_SEASON === '2026' ? name : name + OPS_SEASON;
+}
+
 function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
@@ -122,12 +128,20 @@ function doPost(e) {
     // MerchOrders tab (buyer name/contact = PII, so like Subscribers it is
     // intentionally absent from every read allowlist) AND emails the owner —
     // the notification that replaces reconciling orders out of Venmo notes.
-    if (body.type === 'merch-order') { withLock_(function () { writeMerchOrder_(body.payload); }); return ContentService.createTextOutput('ok'); }
+    if (body.type === 'merch-order') {
+      if (!MERCH_ORDERS_OPEN) return ContentService.createTextOutput('error:merch-paused');
+      withLock_(function () { writeMerchOrder_(body.payload); });
+      return ContentService.createTextOutput('order:' + body.payload.id);
+    }
     // Shared-secret gate — must match WRITE_TOKEN in src/admin/store.js.
     // Obfuscation only (the token ships in the public bundle), but it stops
     // drive-by writes from anyone who merely opens /admin.html.
     if (body.token !== 'a4a-ea5316b9f5d5b04e49115a20') {
       return ContentService.createTextOutput('forbidden');
+    }
+    if (['opsdesk', 'walkup', 'walkup-delete', 'opsdraw'].indexOf(body.type) >= 0 &&
+        (body.payload.season || '2026') !== OPS_SEASON) {
+      return ContentService.createTextOutput('error:wrong-season');
     }
     // EVERY tab mutation runs under the script lock. Each handler does a full
     // read-modify-write of its tab; without the lock, two concurrent
@@ -215,11 +229,12 @@ function writeSubscribe_(payload) {
 // contact are PII: MerchOrders must NEVER be added to READABLE below or to
 // the Cloudflare ALLOWED read set (same posture as Subscribers). All strings
 // pass through writeRows_'s formula sanitizer.
+var MERCH_ORDERS_OPEN = false;
 var MERCHORDER_HEADERS = ['Id', 'Timestamp', 'Item', 'Variant', 'Size', 'Qty', 'Name', 'Contact', 'Price', 'Status'];
 function writeMerchOrder_(payload) {
   var id = String((payload && payload.id) || '').slice(0, 60).trim();
   var item = String((payload && payload.item) || '').slice(0, 100).trim();
-  if (!id || !item) return;
+  if (!id || id !== payload.id || !item) throw new Error('invalid-order');
   var row = [
     id,
     new Date().toISOString(),
@@ -251,7 +266,7 @@ function writeMerchOrder_(payload) {
       'Name: ' + (row[6] || '(none given)'),
       'Contact: ' + (row[7] || '(none given)'),
       '',
-      'They were sent to Venmo to pay — match it in @acesforarian activity.',
+      'Check @acesforarian activity for payment before releasing gear.',
       'Order id ' + id + ' · logged on the MerchOrders tab.',
     ].filter(function (l) { return l !== null; }).join('\n')
   );
@@ -590,7 +605,7 @@ function writeOpsDesk_(payload) {
   var name = payload && payload.name ? String(payload.name).trim() : '';
   var fields = (payload && payload.fields) || {};
   if (!name) return;
-  var sheet = sheetByName_('OpsDesk', OPSDESK_HEADERS);
+  var sheet = sheetByName_(opsTab_('OpsDesk'), OPSDESK_HEADERS);
   var rows = readRows_(sheet);
   var key = name.toLowerCase();
   var idx = -1;
@@ -616,7 +631,7 @@ function writeOpsDesk_(payload) {
 function writeWalkup_(payload) {
   var id = payload && payload.id ? String(payload.id) : '';
   if (!id) return;
-  var sheet = sheetByName_('OpsWalkups', OPSWALKUP_HEADERS);
+  var sheet = sheetByName_(opsTab_('OpsWalkups'), OPSWALKUP_HEADERS);
   var rows = readRows_(sheet);
   var idx = -1;
   for (var i = 0; i < rows.length; i++) {
@@ -630,7 +645,7 @@ function writeWalkup_(payload) {
 function deleteWalkup_(payload) {
   var id = payload && payload.id ? String(payload.id) : '';
   if (!id) return;
-  var sheet = sheetByName_('OpsWalkups', OPSWALKUP_HEADERS);
+  var sheet = sheetByName_(opsTab_('OpsWalkups'), OPSWALKUP_HEADERS);
   var rows = readRows_(sheet).filter(function (r) { return String(r[0] || '') !== id; });
   writeRows_(sheet, rows);
 }
@@ -647,7 +662,7 @@ var OPSDRAW_HEADERS = ['Event', 'Seeds', 'Bracket', 'UpdatedAt'];
 function writeOpsDraw_(payload) {
   var event = payload && payload.event ? String(payload.event).trim() : '';
   if (event !== 'Singles' && event !== 'Doubles') return;
-  var sheet = sheetByName_('OpsDraw', OPSDRAW_HEADERS);
+  var sheet = sheetByName_(opsTab_('OpsDraw'), OPSDRAW_HEADERS);
   var rows = readRows_(sheet);
   var idx = -1;
   for (var i = 0; i < rows.length; i++) {
@@ -669,7 +684,7 @@ function writeOpsDraw_(payload) {
 // no data yet doesn't look like a failure.
 function opsDeskOut_(token) {
   if (token !== OPSDESK_TOKEN) return jsonOut_({ desk: [], walkups: [], draw: [] });
-  var deskSheet = sheetByName_('OpsDesk', OPSDESK_HEADERS);
+  var deskSheet = sheetByName_(opsTab_('OpsDesk'), OPSDESK_HEADERS);
   var deskRows = readRows_(deskSheet).map(function (r) {
     return {
       name: r[0] || '', checkedIn: r[1] === 'Y', checkedInAt: r[2] || '',
@@ -677,18 +692,18 @@ function opsDeskOut_(token) {
       shirtSize: r[6] || '', updatedAt: r[7] || '',
     };
   });
-  var walkupSheet = sheetByName_('OpsWalkups', OPSWALKUP_HEADERS);
+  var walkupSheet = sheetByName_(opsTab_('OpsWalkups'), OPSWALKUP_HEADERS);
   var walkupRows = readRows_(walkupSheet).map(function (r) {
     return { id: r[0] || '', name: r[1] || '', classYear: r[2] || '', events: r[3] || '', partner: r[4] || '' };
   });
-  var drawSheet = sheetByName_('OpsDraw', OPSDRAW_HEADERS);
+  var drawSheet = sheetByName_(opsTab_('OpsDraw'), OPSDRAW_HEADERS);
   var drawRows = readRows_(drawSheet).map(function (r) {
     var seeds, bracket;
     try { seeds = r[1] ? JSON.parse(r[1]) : []; } catch (e1) { seeds = []; }
     try { bracket = r[2] ? JSON.parse(r[2]) : null; } catch (e2) { bracket = null; }
     return { event: r[0] || '', seeds: seeds, bracket: bracket, updatedAt: r[3] || '' };
   }).filter(function (d) { return d.event === 'Singles' || d.event === 'Doubles'; });
-  return jsonOut_({ desk: deskRows, walkups: walkupRows, draw: drawRows, reg: rosterPayIntent_() });
+  return jsonOut_({ season: OPS_SEASON, desk: deskRows, walkups: walkupRows, draw: drawRows, reg: rosterPayIntent_() });
 }
 
 // Intended payment method straight off the registration form (the raw
